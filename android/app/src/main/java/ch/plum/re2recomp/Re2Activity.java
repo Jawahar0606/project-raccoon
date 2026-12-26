@@ -36,6 +36,8 @@ public class Re2Activity extends SDLActivity {
     private String touchMode = "auto";
     private LinearLayout bootOverlay;
     private TextView bootTitleView, bootSubView;
+    private final long bootStarted = android.os.SystemClock.elapsedRealtime();
+    private long lastBootLog;
     private final Handler bootHandler = new Handler(Looper.getMainLooper());
     private final Runnable bootPoll = new Runnable() {
         @Override public void run() {
@@ -48,6 +50,12 @@ public class Re2Activity extends SDLActivity {
                     return;
                 }
                 long comp = st[0], cached = st[1];
+                long elapsed = (android.os.SystemClock.elapsedRealtime() - bootStarted) / 1000;
+                bootTitleView.setText(getString(elapsed >= 120 ? R.string.boot_sd7_stalled : R.string.boot_sd7_elapsed, elapsed));
+                if (elapsed >= lastBootLog + 15) {
+                    lastBootLog = elapsed;
+                    Log.i("RE2Recomp", "Startup: " + elapsed + "s, compiled=" + comp + ", cached=" + cached + ", presents=0");
+                }
                 if (comp > 0) {
                     bootSubView.setText(getString(R.string.boot_jit_compiling, comp, cached));
                 } else if (cached > 0) {
@@ -169,6 +177,10 @@ public class Re2Activity extends SDLActivity {
             col.addView(bootTitleView);
             col.addView(bootSubView);
             bootOverlay.addView(col);
+            android.widget.Button cancelBoot = new android.widget.Button(this);
+            cancelBoot.setText(R.string.boot_sd7_return);
+            cancelBoot.setOnClickListener(v -> finish());
+            bootOverlay.addView(cancelBoot);
 
             RelativeLayout.LayoutParams olp = new RelativeLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -186,6 +198,8 @@ public class Re2Activity extends SDLActivity {
         int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", 60) : prefs.getInt(Launcher.PREF_FPS, 60);
         nativeSetenv("W64_GFX_PRESET", preset);
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
+        int fsr = (in != null && in.hasExtra("fsr_mode")) ? in.getIntExtra("fsr_mode", 0) : prefs.getInt(Launcher.PREF_FSR, 0);
+        nativeSetenv("HP_RE2_FSR", fsr >= 0 && fsr <= 4 ? String.valueOf(fsr) : "");
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
         /* Most 120 Hz OLED panels reject 30 Hz and fall back to 120 Hz; request 60 Hz (exact 2x divider) for 30 FPS. */
         lp.preferredRefreshRate = (fpsCap <= 30) ? 60f : (float) fpsCap;

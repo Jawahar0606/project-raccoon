@@ -6,11 +6,11 @@ android {
     ndkVersion = "27.3.13750724"
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "ch.plum.re2recomp"
+        applicationId = "ch.plum.re2recomp.sd7gen3.stable"
         minSdk = 29
         targetSdk = 35
         versionCode = 25
-        versionName = "0.3.13"
+        versionName = "0.3.13-sd7gen3-r1"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("RE2_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())
@@ -18,7 +18,7 @@ android {
     buildFeatures { buildConfig = true }
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
             /* Preserve patchelf-patched .dynstr PT_LOAD alignment on prebuilt Turnip;
              * AGP's llvm-strip shifts .dynstr offset and breaks dlopen on Android 15/16. */
             keepDebugSymbols += "**/libvulkan_turnip.so"

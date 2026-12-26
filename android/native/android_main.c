@@ -109,7 +109,9 @@ static int g_rc = -1;
 static void *game_thread(void *arg)
 {
     (void)arg;
-    if (w64_load(w64_gamedir)) { w64_log("[android] cannot load the game from %s", w64_gamedir); g_rc = 2; return NULL; }
+    w64_log("[boot] loading Windows executable and persistent ARM64 cache");
+    if (w64_load(w64_gamedir)) { w64_log("[boot] ERROR: cannot load the game from %s", w64_gamedir); g_rc = 2; w64_shutdown(g_rc); return NULL; }
+    w64_log("[boot] executable and runtime loaded; entering game");
     g_rc = w64_run_entry();
     w64_log("[android] game returned %d", g_rc);
     w64_shutdown(g_rc);

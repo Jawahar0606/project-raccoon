@@ -42,12 +42,13 @@ public class Launcher extends Activity {
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
     static final String PREF_FPS = "fps_cap";      // 30 | 60
+    static final String PREF_FSR = "fsr_mode"; // -1 Auto, 0 Off, 1 Ultra Quality, 2 Quality, 3 Balanced, 4 Performance
     static final String PREF_TOUCH = "touch_mode"; // auto | on | off
 
     private TextView status, helpView;
     private ProgressBar bar;
     private Button play, importBtn, packBtn, cancelBtn;
-    private Button presetBtn, resBtn, fpsBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
+    private Button presetBtn, resBtn, fpsBtn, fsrBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -174,16 +175,27 @@ public class Launcher extends Activity {
         return mi.totalMem > 0L && mi.totalMem <= (9L << 30);
     }
 
-    private String defaultPreset() { return "balanced"; }
-    private int defaultFps() { return isLowRamDevice() ? 30 : 60; }
-    private String defaultRes() {
-        if (!isLowRamDevice()) return "720";
-        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int maxDim = Math.max(dm.widthPixels, dm.heightPixels);
-        if (maxDim >= 2400) return "1080";
-        if (maxDim >= 1600) return "900";
-        return "720";
+    // First boot favors compatibility; the 720p60 preset is explicitly selectable.
+    private String defaultPreset() { return "low"; }
+    private int defaultFps() { return 30; }
+    private String defaultRes() { return "720"; }
+
+    private int fsrMode(SharedPreferences p) {
+        int v = p.getInt(PREF_FSR, 0);
+        return v >= -1 && v <= 4 ? v : -1;
+    }
+
+    private void applyPhoneProfile(boolean performance) {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        p.edit()
+                .putString(PREF_PRESET, "low")
+                .putString(PREF_RES, "720")
+                .putInt(PREF_FPS, performance ? 60 : 30)
+                .putInt(PREF_FSR, performance ? 2 : 0)
+                .putString(VulkanDriverManager.PREF_DRIVER_MODE, performance ? "turnip" : "system")
+                .apply();
+        updateSettingButtons();
+        status.setText(performance ? R.string.sd7_perf_selected : R.string.sd7_safe_selected);
     }
 
     private void updateSettingButtons() {
@@ -205,6 +217,9 @@ public class Launcher extends Activity {
 
         int fps = p.getInt(PREF_FPS, defaultFps());
         fpsBtn.setText(getString(R.string.setting_fps, getString(fps == 30 ? R.string.fps_30 : R.string.fps_60)));
+
+        int[] fsrLabels = {R.string.fsr_auto, R.string.fsr_off, R.string.fsr_ultra, R.string.fsr_quality, R.string.fsr_balanced, R.string.fsr_performance};
+        fsrBtn.setText(getString(R.string.setting_fsr, getString(fsrLabels[fsrMode(p) + 1])));
 
         String touch = p.getString(PREF_TOUCH, "auto");
         int tStr = R.string.touch_auto;
@@ -276,6 +291,7 @@ public class Launcher extends Activity {
         sb.append("Launcher Settings: res=").append(p.getString(PREF_RES, defaultRes()))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
           .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()))
+          .append(" fsr=").append(fsrMode(p))
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
           .append(" touch=").append(p.getString(PREF_TOUCH, "auto")).append('\n');
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
@@ -290,6 +306,8 @@ public class Launcher extends Activity {
             if (!gpuModel.isEmpty()) sb.append("GPU: ").append(gpuModel).append('\n');
         }
         sb.append("GameDir: ").append(gameDir(this).getAbsolutePath()).append('\n');
+        File exe = new File(gameDir(this), "re2.exe");
+        if (exe.isFile()) sb.append("EXE size: ").append(exe.length()).append(" bytes\n");
         sb.append("=================================================\n");
     }
 
@@ -349,6 +367,19 @@ public class Launcher extends Activity {
     private String buildExportLog() {
         StringBuilder sb = new StringBuilder(65536);
         appendDiagnosticHeader(sb);
+        // Only hash on the export thread; don't block the launcher or game startup.
+        File exe = new File(gameDir(this), "re2.exe");
+        if (exe.isFile()) {
+            try (FileInputStream in = new FileInputStream(exe)) {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] buf = new byte[256 * 1024];
+                int n;
+                while ((n = in.read(buf)) != -1) digest.update(buf, 0, n);
+                StringBuilder hex = new StringBuilder(64);
+                for (byte v : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", v & 255));
+                sb.append("EXE SHA-256: ").append(hex).append('\n');
+            } catch (Exception e) { sb.append("EXE fingerprint unavailable\n"); }
+        }
         File u = userDir(this);
         sb.append("\n=== runtime.log ===\n");
         appendTailFiltered(sb, new File(u, "runtime.log"), 2L * 1024L * 1024L, "export-log");
@@ -425,18 +456,18 @@ public class Launcher extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(28), dp(22), dp(28), dp(22));
-        col.setBackgroundColor(Color.rgb(18, 14, 16));
+        col.setBackgroundColor(Color.rgb(15, 22, 32));
 
         TextView title = new TextView(this);
         title.setText(R.string.app_name);
-        title.setTextColor(Color.rgb(218, 56, 58));
+        title.setTextColor(Color.rgb(230, 240, 250));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText(getString((!BuildConfig.LAZY_JIT || Re2Activity.hasBundledAot(this)) ? R.string.subtitle_aot : R.string.subtitle_lazy, BuildConfig.VERSION_NAME));
-        sub.setTextColor(Color.rgb(182, 174, 170));
+        sub.setTextColor(Color.rgb(134, 192, 225));
         sub.setPadding(0, 0, 0, dp(14));
         col.addView(sub);
 
@@ -475,6 +506,18 @@ public class Launcher extends Activity {
         row.addView(cancelBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         col.addView(row);
 
+        LinearLayout profiles = new LinearLayout(this);
+        profiles.setOrientation(LinearLayout.HORIZONTAL);
+        Button safe = new Button(this);
+        safe.setText(R.string.sd7_safe_profile);
+        safe.setOnClickListener(v -> applyPhoneProfile(false));
+        Button perf = new Button(this);
+        perf.setText(R.string.sd7_perf_profile);
+        perf.setOnClickListener(v -> applyPhoneProfile(true));
+        profiles.addView(safe, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        profiles.addView(perf, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(profiles);
+
         LinearLayout settingsRow1 = new LinearLayout(this);
         settingsRow1.setOrientation(LinearLayout.HORIZONTAL);
         settingsRow1.setPadding(0, dp(8), 0, 0);
@@ -505,6 +548,14 @@ public class Launcher extends Activity {
         settingsRow1.addView(resBtn, wp);
         settingsRow1.addView(fpsBtn, wp);
         col.addView(settingsRow1);
+        fsrBtn = new Button(this);
+        fsrBtn.setOnClickListener(v -> {
+            SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+            int cur = fsrMode(p);
+            p.edit().putInt(PREF_FSR, cur == 4 ? -1 : cur + 1).apply();
+            updateSettingButtons();
+        });
+        col.addView(fsrBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout settingsRow2 = new LinearLayout(this);
         settingsRow2.setOrientation(LinearLayout.HORIZONTAL);
@@ -745,6 +796,7 @@ public class Launcher extends Activity {
         i.putExtra("res_mode", p.getString(PREF_RES, defaultRes()));
         i.putExtra("gfx_preset", p.getString(PREF_PRESET, defaultPreset()));
         i.putExtra("fps_cap", p.getInt(PREF_FPS, defaultFps()));
+        i.putExtra("fsr_mode", fsrMode(p));
         i.putExtra(PadView.POSITION_KEY, PadView.loadPositions(p));
         i.putExtra("touch_mode", p.getString(PREF_TOUCH, "auto"));
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);

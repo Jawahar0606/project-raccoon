@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Resident Evil 2</string>
-    <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
+    <string name="app_name">Raccoon SD7G3 Compatibility</string>
+    <string name="subtitle_lazy">DX11 ohne RT · Adreno 720-Test (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT + Lazy-JIT-Fallback für Android (v%1$s)</string>
     <string name="btn_play">Spielen</string>
     <string name="btn_import_folder">Ordner wählen</string>
@@ -26,8 +26,8 @@
     <string name="fps_30">30 FPS (Kühler / Akku)</string>
     <string name="fps_60">60 FPS (Flüssig)</string>
     <string name="setting_driver">Vulkan-Treiber: %1$s</string>
-    <string name="drv_auto">Auto (Turnip auf Adreno 6xx / 7xx &lt;Vk1.3)</string>
-    <string name="drv_turnip">Gebündeltes Turnip</string>
+    <string name="drv_auto">Auto (System-Vulkan)</string>
+    <string name="drv_turnip">Turnip R3 (A720 Test)</string>
     <string name="drv_system">System-Vulkan</string>
     <string name="drv_custom">Benutzerdefiniert: %1$s</string>
     <string name="drv_imported">Vulkan-Treiber importiert: %1$s</string>
@@ -93,4 +93,18 @@
     <string name="pad_start">Start</string>
     <string name="pad_show">Pad</string>
     <string name="pad_hide">Pad ✕</string>
+    <string name="sd7_safe_profile">Kompatibilität · 720p / 30</string>
+    <string name="sd7_perf_profile">Leistung · 720p / 60 (Test)</string>
+    <string name="sd7_safe_selected">Kompatibilitätsprofil: System-Vulkan, niedrig, 30 FPS, FSR aus.</string>
+    <string name="sd7_perf_selected">Leistungsprofil: Turnip R3 (Test), niedrig, 60 FPS Ziel, FSR Qualität.</string>
+    <string name="setting_fsr">FSR: %1$s</string>
+    <string name="fsr_auto">Automatisch</string>
+    <string name="fsr_off">Aus</string>
+    <string name="fsr_ultra">Ultra-Qualität</string>
+    <string name="fsr_quality">Qualität</string>
+    <string name="fsr_balanced">Ausgewogen</string>
+    <string name="fsr_performance">Leistung</string>
+    <string name="boot_sd7_elapsed">Spiel startet · %1$d s</string>
+    <string name="boot_sd7_stalled">Noch kein Bild · %1$d s</string>
+    <string name="boot_sd7_return">Zurück zum Launcher</string>
 </resources>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Resident Evil 2</string>
-    <string name="subtitle_lazy">Clean-Room Lazy JIT for Android (v%1$s)</string>
+    <string name="app_name">Raccoon SD7G3 Compatibility</string>
+    <string name="subtitle_lazy">DX11 non-RT · Adreno 720 test (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT + Lazy JIT Fallback for Android (v%1$s)</string>
     <string name="btn_play">Play</string>
     <string name="btn_import_folder">Choose Folder</string>
@@ -26,8 +26,8 @@
     <string name="fps_30">30 FPS (Cooler / Battery)</string>
     <string name="fps_60">60 FPS (Smooth)</string>
     <string name="setting_driver">Vulkan Driver: %1$s</string>
-    <string name="drv_auto">Auto (Turnip on Adreno 6xx / 7xx &lt;Vk1.3)</string>
-    <string name="drv_turnip">Bundled Turnip</string>
+    <string name="drv_auto">Auto (system Vulkan)</string>
+    <string name="drv_turnip">Turnip R3 (A720 test)</string>
     <string name="drv_system">System Vulkan</string>
     <string name="drv_custom">Custom: %1$s</string>
     <string name="drv_imported">Custom Vulkan driver imported: %1$s</string>
@@ -93,4 +93,18 @@
     <string name="pad_start">Start</string>
     <string name="pad_show">Pad</string>
     <string name="pad_hide">Pad ✕</string>
+    <string name="sd7_safe_profile">Compatibility · 720p / 30</string>
+    <string name="sd7_perf_profile">Performance · 720p / 60 (test)</string>
+    <string name="sd7_safe_selected">Compatibility: system Vulkan, low, 30 FPS, FSR off.</string>
+    <string name="sd7_perf_selected">Performance: Turnip R3 (test), low, 60 FPS target, FSR Quality.</string>
+    <string name="setting_fsr">FSR: %1$s</string>
+    <string name="fsr_auto">Auto</string>
+    <string name="fsr_off">Off</string>
+    <string name="fsr_ultra">Ultra Quality</string>
+    <string name="fsr_quality">Quality</string>
+    <string name="fsr_balanced">Balanced</string>
+    <string name="fsr_performance">Performance</string>
+    <string name="boot_sd7_elapsed">Starting game · %1$d s</string>
+    <string name="boot_sd7_stalled">No frame yet · %1$d s</string>
+    <string name="boot_sd7_return">Return to launcher</string>
 </resources>
