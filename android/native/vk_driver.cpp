@@ -1,7 +1,6 @@
 // Custom Vulkan driver loader via libadrenotools (BSD-2-Clause) for Project Raccoon (RE Engine 2019).
 // Supports:
-//   - RE2_VK_DRIVER=auto   : Auto-select bundled Mesa Turnip ONLY on Adreno 6xx; System Vulkan on
-//                            Adreno 7xx/8xx and Mali/Immortalis/Xclipse.
+//   - RE2_VK_DRIVER=auto   : Auto-select dedicated bundled Mesa Turnip on Adreno 720; System Vulkan otherwise.
 //   - RE2_VK_DRIVER=turnip : Force bundled Mesa Turnip (libvulkan_turnip.so).
 //   - RE2_VK_DRIVER=system : Force stock System Vulkan driver.
 //   - RE2_VK_DRIVER_DIR + RE2_VK_DRIVER_LIB : Load user-imported custom Vulkan driver (.zip/.so)
@@ -115,7 +114,7 @@ static std::string querySystemVulkanGpu(uint32_t* outVendorId, uint32_t* outApiV
     return name;
 }
 
-static bool isTurnipAutoGpu(const std::string& raw, uint32_t vendorId, uint32_t sysApiVersion) {
+static bool isTurnipAutoGpu(const std::string& raw, uint32_t vendorId, uint32_t /*sysApiVersion*/) {
     if (vendorId != 0 && vendorId != 0x5143) return false; // 0x5143 = Qualcomm
     std::string lower;
     lower.reserve(raw.size());
@@ -125,14 +124,10 @@ static bool isTurnipAutoGpu(const std::string& raw, uint32_t vendorId, uint32_t 
     pos += 6;
     while (pos < lower.size() && !std::isdigit(static_cast<unsigned char>(lower[pos]))) ++pos;
     if (pos >= lower.size()) return false;
-    if (lower[pos] == '6') return true; // Adreno 6xx: always Auto-Turnip
-    /* Adreno 7xx shipping legacy Vulkan < 1.3 (e.g. Samsung Tab S8 / S22 Adreno 730 on Qualcomm
-     * 512.615.98 Vulkan 1.1.128) suffers severe RE Engine post-process corruption on stock driver;
-     * bundled Mesa Turnip provides Vulkan 1.4+ and clean rendering. Adreno 7xx >= 1.3 and 8xx
-     * (e.g. Odin 3 Adreno 830) stay on System Vulkan. */
-    if (lower[pos] == '7' && sysApiVersion > 0 && sysApiVersion < VK_MAKE_API_VERSION(0, 1, 3, 0))
-        return true;
-    return false;
+    // This fork bundles the dedicated 710/720 test driver.
+    size_t end = pos;
+    while (end < lower.size() && std::isdigit(static_cast<unsigned char>(lower[end]))) ++end;
+    return lower.substr(pos, end - pos) == "720";
 }
 #endif
 
