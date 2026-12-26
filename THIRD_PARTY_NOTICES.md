@@ -35,9 +35,9 @@ Building the Android APK fetches and links the following open-source third-party
 - **Usage**: Experimental bundled open-source R3 Android Vulkan driver for Qualcomm Adreno 720 (publisher recommends sysmem; unverified on real hardware) (`libvulkan_turnip.so`).
 
 ## `stb_vorbis` / `stb`
-- **Project**: <https://github.com/nothings/stb>
+- **Project**: <https://github.com/nothings/stb> (pinned [v1.25 source](https://github.com/nothings/stb/blob/033efa1bcb750136ac98e997d53833b758e0089b/stb_vorbis.c))
 - **License**: MIT / Public Domain (Unlicense)
-- **Usage**: Optional runtime utility headers.
+- **Usage**: Runtime Ogg Vorbis audio decoding.
 
 ## Game Trademarks & Copyright
 All third-party engine and title trademarks belong to their respective owners. This is an independent, unofficial open-source compatibility project and is not affiliated with or endorsed by the original rights holders You must own a legal PC copy of the game (Steam DX11 non-RT branch) to supply the game files.

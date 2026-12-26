@@ -1,5 +1,5 @@
 /*
- * vorbis.c - libvorbisfile_64.dll implemented natively on top of stb_vorbis v1.22.
+ * vorbis.c - libvorbisfile_64.dll implemented natively on top of stb_vorbis v1.25 (pinned in tools/fetch_deps.sh).
  */
 #define _GNU_SOURCE
 #include "w64.h"

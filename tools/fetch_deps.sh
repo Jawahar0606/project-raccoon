@@ -3,6 +3,7 @@
 #   - dxvk-native (zlib, Direct3D 11 -> Vulkan) at tag native-1.9.2b
 #   - SDL 3.2.12 (zlib, Android window/input/gamepad/audio)
 #   - libadrenotools (BSD-2-Clause, custom Vulkan driver loader)
+#   - stb_vorbis v1.25 (public domain / MIT, audio decoder)
 #   - Banners Turnip R3 Android Adreno 710/720 test driver
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +35,19 @@ if [ ! -f libadrenotools/CMakeLists.txt ]; then
   echo "fetch libadrenotools"
   git clone -q --depth 1 --recursive https://github.com/bylaws/libadrenotools.git libadrenotools
 fi
+
+# runtime/src/vorbis.c includes this file directly. Pin source and verify it
+# before starting expensive native/JIT compilation on a fresh runner.
+STB_REV=033efa1bcb750136ac98e997d53833b758e0089b
+STB_SHA=97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764
+mkdir -p stb
+if ! printf '%s  %s\n' "$STB_SHA" stb/stb_vorbis.c | sha256sum -c - >/dev/null 2>&1; then
+  curl -fsSL --retry 3 -o stb/stb_vorbis.c.tmp \
+    "https://raw.githubusercontent.com/nothings/stb/$STB_REV/stb_vorbis.c"
+  printf '%s  %s\n' "$STB_SHA" stb/stb_vorbis.c.tmp | sha256sum -c -
+  mv stb/stb_vorbis.c.tmp stb/stb_vorbis.c
+fi
+printf '%s  %s\n' "$STB_SHA" stb/stb_vorbis.c | sha256sum -c -
 
 mkdir -p turnip
 ZIP=dl/Turnip-v27.0.0-20261225-r3-710-720-Test.zip
