@@ -12,6 +12,18 @@ dst = pathlib.Path(sys.argv[2]).resolve()
 if not (src / "src" / "dxvk").is_dir():
     sys.exit(f"Missing dxvk-gplall source at {src}")
 
+# Do not generate a seemingly valid prepared tree with uninitialized
+# header submodules. Check before removing any previous prepared output.
+for header in ("include/native/directx/d3dcommon.h",
+               "include/native/directx/d3d11.h",
+               "include/native/directx/dxgi.h",
+               "include/vulkan/include/vulkan/vulkan.h",
+               "include/vulkan/include/vulkan/vulkan_android.h",
+               "include/spirv/include/spirv/unified1/spirv.hpp"):
+    path = src / header
+    if not path.is_file() or path.stat().st_size == 0:
+        sys.exit(f"Missing DXVK 2.6.9 header {header}; run tools/fetch_deps.sh")
+
 if dst.exists():
     shutil.rmtree(dst)
 dst.mkdir(parents=True)

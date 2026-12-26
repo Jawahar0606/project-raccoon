@@ -22,9 +22,27 @@ if [ ! -d dxvk-native/.git ]; then
 fi
 
 if [ ! -d dxvk-gplall/.git ]; then
-  git clone -q --depth 1 --branch GPLALL-master-2.6.9 https://github.com/Digger1955/dxvk-gplall.git dxvk-gplall
+  git clone -q --depth 1 --branch GPLALL-master-2.6.9 https://github.com/Digger1955/dxvk-all.git dxvk-gplall
   echo "dxvk-gplall GPLALL-master-2.6.9"
 fi
+
+# These three header directories are gitlinks, not files in the parent clone.
+# Populate the exact revisions recorded by DXVK, including on cached checkouts.
+# libdisplay-info is not required: prepare_269.py supplies the Android EDID stub.
+git -C dxvk-gplall submodule update --init --recursive -- \
+  include/native/directx include/vulkan include/spirv
+for header in include/native/directx/d3dcommon.h \
+              include/native/directx/d3d11.h \
+              include/native/directx/dxgi.h \
+              include/vulkan/include/vulkan/vulkan.h \
+              include/vulkan/include/vulkan/vulkan_android.h \
+              include/spirv/include/spirv/unified1/spirv.hpp; do
+  [ -s "dxvk-gplall/$header" ] || {
+    echo "ERROR: DXVK 2.6.9 required header missing: $header" >&2
+    exit 1
+  }
+done
+echo "DXVK 2.6.9 DirectX, Vulkan and SPIR-V header preflight PASS"
 
 [ -d SDL3-3.2.12 ] || {
   get https://github.com/libsdl-org/SDL/releases/download/release-3.2.12/SDL3-3.2.12.tar.gz dl/SDL3-3.2.12.tar.gz
