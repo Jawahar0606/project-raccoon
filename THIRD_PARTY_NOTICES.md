@@ -27,12 +27,12 @@ Building the Android APK fetches and links the following open-source third-party
 ## `libadrenotools`
 - **Project**: <https://github.com/bylaws/libadrenotools>
 - **License**: BSD-2-Clause License
-- **Usage**: Custom Vulkan driver loading on Android (Auto-Turnip on Adreno 6xx and user-imported `.zip`/`.so` drivers).
+- **Usage**: Custom Vulkan driver loading on Android (Auto-Turnip on Adreno 720 and user-imported `.zip`/`.so` drivers).
 
 ## Mesa Turnip (Freedreno Vulkan Driver)
-- **Project**: Mesa 3D (<https://gitlab.freedesktop.org/mesa/mesa>) / AdrenoToolsDrivers packaging
+- **Project**: Mesa 3D (<https://gitlab.freedesktop.org/mesa/mesa>) / [Banners Turnip R3 packaging and source](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261225-r3)
 - **License**: MIT License
-- **Usage**: Optional bundled open-source Vulkan driver for Qualcomm Adreno 6xx GPUs (`libvulkan_turnip.so`).
+- **Usage**: Experimental bundled open-source R3 Android Vulkan driver for Qualcomm Adreno 720 (publisher recommends sysmem; unverified on real hardware) (`libvulkan_turnip.so`).
 
 ## `stb_vorbis` / `stb`
 - **Project**: <https://github.com/nothings/stb>

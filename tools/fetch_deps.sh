@@ -40,7 +40,7 @@ ZIP=dl/Turnip-v27.0.0-20261225-r3-710-720-Test.zip
 get https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261225-r3/Turnip-v27.0.0-20261225-r3-710-720-Test.zip "$ZIP"
 echo "24a48ca4f86dc1aa8f7330b274ef8c272c0e2ab31c744862ea1d34aa8ddfd1d8  $ZIP" | sha256sum -c -
 python3 - "$ZIP" <<'PY'
-import json, pathlib, struct, sys, zipfile
+import hashlib, json, pathlib, struct, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     meta = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == "meta.json"]
     assert len(meta) == 1, "Expected one Android driver metadata file"
@@ -49,6 +49,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     assert len(matches) == 1, "Driver library missing or ambiguous"
     data = z.read(matches[0])
     assert data[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<H', data, 18)[0] == 183, "Not ARM64 ELF"
+    assert hashlib.sha256(data).hexdigest() == "2b57f098ce6f9f80ea256e7bc409e6a489e66983857ac606c2396cb52727fead", "Wrong driver binary"
     pathlib.Path("turnip/libvulkan_turnip.so").write_bytes(data)
 PY
 echo "third_party ready"

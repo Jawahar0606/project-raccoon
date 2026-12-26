@@ -6,11 +6,11 @@ android {
     ndkVersion = System.getenv("ANDROID_NDK")?.let { file(it).name } ?: "27.2.12479018"
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "ch.plum.re2recomp"
+        applicationId = "ch.plum.re2recomp.sd7gen3"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.3.5"
+        versionCode = 16
+        versionName = "0.3.5-sd7gen3-r1"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("RE2_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())

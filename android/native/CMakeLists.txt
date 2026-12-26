@@ -41,8 +41,8 @@ if(ADRENO_DIR)
   target_link_libraries(main PRIVATE adrenotools)
   target_link_options(main PRIVATE "-Wl,--exclude-libs,libadrenotools.a:liblinkernsbypass.a")
 endif()
-target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O3 -march=armv8.2-a+dotprod+fp16 -flto=thin -fvisibility=hidden -g -fwrapv -fno-strict-aliasing -ffp-contract=off -fsigned-char -Wno-unused-function>
-    $<$<COMPILE_LANGUAGE:CXX>:-O3 -march=armv8.2-a+dotprod+fp16 -flto=thin -fvisibility=hidden -std=c++17 -w>)
+target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:C>:-O3 -march=armv8.2-a+dotprod+fp16 -mtune=cortex-a715 -flto=thin -fvisibility=hidden -g -fwrapv -fno-strict-aliasing -ffp-contract=off -fsigned-char -Wno-unused-function>
+    $<$<COMPILE_LANGUAGE:CXX>:-O3 -march=armv8.2-a+dotprod+fp16 -mtune=cortex-a715 -flto=thin -fvisibility=hidden -std=c++17 -w>)
 target_link_options(main PRIVATE "-flto=thin")
 target_link_libraries(main PRIVATE SDL3::SDL3-shared vulkan log android mediandk m)
 if(W64_LAZY_JIT)

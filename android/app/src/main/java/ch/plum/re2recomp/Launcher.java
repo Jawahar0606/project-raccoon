@@ -41,6 +41,7 @@ public class Launcher extends Activity {
     static final String PREFS = "re2recomp";
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | 1080 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
+    static final String PREF_FSR = "fsr_mode"; // -1=auto, 0=off, 1=UQ, 2=Quality, 3=Balanced, 4=Performance
     static final String PREF_FPS = "fps_cap";      // 30 | 48 | 60
     static final String PREF_TOUCH = "touch_mode"; // auto | on | off
     static final String PREF_FPS_HUD = "fps_hud";
@@ -66,7 +67,7 @@ public class Launcher extends Activity {
     private Button play, importBtn, packBtn, cancelBtn;
     private Button presetBtn, resBtn, fpsBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
     private Button hudBtn, turboBtn, perfLogBtn, cpuBtn, shaderBtn, aspectBtn, interlacedBtn, gpuProfBtn, frameQueueBtn, tbdrSafeBtn;
-    private Button dxvkBtn, asyncBtn, vramBtn, rumbleBtn;
+    private Button dxvkBtn, asyncBtn, vramBtn, rumbleBtn, fsrBtn;
     private android.os.ParcelFileDescriptor packFd;
     private GameImporter importer;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -194,18 +195,69 @@ public class Launcher extends Activity {
         return getString(R.string.drv_auto);
     }
 
-    private boolean isLowRamDevice() {
-        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-        if (am == null) return false;
-        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
-        am.getMemoryInfo(mi);
-        return mi.totalMem > 0L && mi.totalMem <= (9L << 30);
+    // Snapdragon 7 Gen 3 / Adreno 720 edition: favor sustained frame times.
+    // Keep the existing controls for user-selected 720p and alternate drivers.
+    private String defaultPreset() { return "low"; }
+    private int defaultFps() { return 60; }
+    private String defaultRes() { return "720"; }
+
+    private static final int[] FSR_MODES = {-1, 0, 1, 2, 3, 4};
+    private static final int[] FSR_LABELS = {R.string.opt_auto, R.string.opt_off,
+        R.string.fsr_ultra_quality, R.string.fsr_quality, R.string.fsr_balanced, R.string.fsr_performance};
+
+    private int fsrIndex(SharedPreferences p) {
+        int mode = p.getInt(PREF_FSR, 3);
+        for (int i = 0; i < FSR_MODES.length; i++) if (FSR_MODES[i] == mode) return i;
+        return 4;
     }
 
-    private String defaultPreset() { return "balanced"; }
-    private int defaultFps() { return 30; }
-    private String defaultRes() {
-        return "540";
+    private void chooseFsr() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String[] labels = new String[FSR_LABELS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(FSR_LABELS[i]);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.fsr_title)
+                .setSingleChoiceItems(labels, fsrIndex(p), (dialog, which) -> {
+                    p.edit().putInt(PREF_FSR, FSR_MODES[which]).apply();
+                    dialog.dismiss();
+                    updateSettingButtons();
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void applySd7Profile() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(PREF_PRESET, "low").putString(PREF_RES, "720").putInt(PREF_FPS, 60)
+                .putInt(PREF_FSR, 3).putString(PREF_ASPECT, "16_9")
+                .putString(PREF_INTERLACED, "auto").putBoolean(PREF_FPS_HUD, true)
+                .putBoolean(PREF_PERF_LOG, false).putBoolean(PREF_ADRENO_TURBO, false)
+                .putString(PREF_CPU_CORES, "auto").putString(PREF_SHADER_THREADS, "2")
+                .putInt(PREF_FRAME_QUEUE, 2).putBoolean(PREF_TBDR_SAFE, false)
+                .putBoolean(PREF_GPU_PROF, false).putString(PREF_VRAM_MB, "auto")
+                .putString(PREF_DXVK_VER, "2.6.9").putString(PREF_DXVK_ASYNC, "gpl_async")
+                .putString(VulkanDriverManager.PREF_DRIVER_MODE, "auto").apply();
+        updateSettingButtons();
+    }
+
+    private void sectionLabel(LinearLayout parent, int label) {
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTextColor(Color.rgb(219, 231, 242));
+        text.setPadding(0, dp(16), 0, dp(4));
+        parent.addView(text);
+    }
+
+    private void styleButton(Button button, boolean primary) {
+        button.setAllCaps(false);
+        button.setMinHeight(dp(54));
+        button.setTextColor(new android.content.res.ColorStateList(
+                new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
+                new int[] {Color.rgb(125, 137, 149), primary ? Color.rgb(9, 24, 29) : Color.rgb(228, 237, 246)}));
+        button.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][] {new int[] {-android.R.attr.state_enabled}, new int[] {}},
+                new int[] {Color.rgb(43, 52, 63), primary ? Color.rgb(105, 222, 190) : Color.rgb(45, 58, 75)}));
     }
 
     private void updateSettingButtons() {
@@ -228,6 +280,7 @@ public class Launcher extends Activity {
         int fps = p.getInt(PREF_FPS, defaultFps());
         int fpsStr = (fps == 30) ? R.string.fps_30 : (fps == 48) ? R.string.fps_48 : R.string.fps_60;
         fpsBtn.setText(getString(R.string.setting_fps, getString(fpsStr)));
+        fsrBtn.setText(getString(R.string.setting_fsr, getString(FSR_LABELS[fsrIndex(p)])));
 
         String touch = p.getString(PREF_TOUCH, "auto");
         int tStr = R.string.touch_auto;
@@ -239,18 +292,18 @@ public class Launcher extends Activity {
         VulkanDriverManager.CustomDriver selCustom = VulkanDriverManager.findSelected(this, p);
         removeDrvBtn.setVisibility(selCustom != null ? View.VISIBLE : View.GONE);
 
-        boolean hud = p.getBoolean(PREF_FPS_HUD, false);
+        boolean hud = p.getBoolean(PREF_FPS_HUD, true);
         hudBtn.setText(getString(R.string.setting_fps_hud, getString(hud ? R.string.opt_on : R.string.opt_off)));
         boolean turbo = p.getBoolean(PREF_ADRENO_TURBO, false);
         turboBtn.setText(getString(R.string.setting_turbo, getString(turbo ? R.string.opt_on : R.string.opt_off)));
-        boolean perf = p.getBoolean(PREF_PERF_LOG, true);
+        boolean perf = p.getBoolean(PREF_PERF_LOG, false);
         perfLogBtn.setText(getString(R.string.setting_perf_log, getString(perf ? R.string.opt_on : R.string.opt_off)));
 
         String cpus = p.getString(PREF_CPU_CORES, "auto");
         cpuBtn.setText(getString(R.string.setting_cpu_cores, "auto".equals(cpus) ? "Auto" : cpus));
         String sh = p.getString(PREF_SHADER_THREADS, "2");
         shaderBtn.setText(getString(R.string.setting_shader_threads, sh));
-        String asp = p.getString(PREF_ASPECT, "full");
+        String asp = p.getString(PREF_ASPECT, "16_9");
         int aspStr = R.string.aspect_full;
         if ("16_9".equals(asp)) aspStr = R.string.aspect_16_9;
         else if ("16_10".equals(asp)) aspStr = R.string.aspect_16_10;
@@ -266,14 +319,14 @@ public class Launcher extends Activity {
         boolean gprof = p.getBoolean(PREF_GPU_PROF, false);
         gpuProfBtn.setText(getString(R.string.setting_gpu_prof, getString(gprof ? R.string.opt_on : R.string.opt_off)));
 
-        int fq = p.getInt(PREF_FRAME_QUEUE, 1);
+        int fq = p.getInt(PREF_FRAME_QUEUE, 2);
         int fqStr = (fq == 2) ? R.string.fq_2 : (fq == 3) ? R.string.fq_3 : R.string.fq_1;
         frameQueueBtn.setText(getString(R.string.setting_frame_queue, getString(fqStr)));
 
         boolean tbdrSafe = p.getBoolean(PREF_TBDR_SAFE, false);
         tbdrSafeBtn.setText(getString(R.string.setting_tbdr_safe, getString(tbdrSafe ? R.string.opt_on : R.string.opt_off)));
 
-        String dxvkVer = p.getString(PREF_DXVK_VER, "1.9.2");
+        String dxvkVer = p.getString(PREF_DXVK_VER, "2.6.9");
         dxvkBtn.setText(getString(R.string.setting_dxvk, getString("2.6.9".equals(dxvkVer) ? R.string.dxvk_269 : R.string.dxvk_192)));
 
         String asyncMode = p.getString(PREF_DXVK_ASYNC, "gpl_async");
@@ -356,22 +409,23 @@ public class Launcher extends Activity {
         }
         sb.append(")\n");
         sb.append("Launcher Settings: res=").append(p.getString(PREF_RES, defaultRes()))
-          .append(" aspect=").append(p.getString(PREF_ASPECT, "full"))
+          .append(" aspect=").append(p.getString(PREF_ASPECT, "16_9"))
           .append(" interlaced=").append(p.getString(PREF_INTERLACED, "auto"))
           .append(" gpuprof=").append(p.getBoolean(PREF_GPU_PROF, false))
-          .append(" fq=").append(p.getInt(PREF_FRAME_QUEUE, 1))
+          .append(" fq=").append(p.getInt(PREF_FRAME_QUEUE, 2))
           .append(" tbdrSafe=").append(p.getBoolean(PREF_TBDR_SAFE, false))
-          .append(" dxvk=").append(p.getString(PREF_DXVK_VER, "1.9.2"))
+          .append(" dxvk=").append(p.getString(PREF_DXVK_VER, "2.6.9"))
           .append(" async=").append(p.getString(PREF_DXVK_ASYNC, "gpl_async"))
           .append(" vram=").append(p.getString(PREF_VRAM_MB, "auto"))
           .append(" rumble=").append(p.getInt(PREF_RUMBLE, 3))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
           .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()))
+          .append(" fsr=").append(FSR_MODES[fsrIndex(p)])
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
           .append(" touch=").append(p.getString(PREF_TOUCH, "auto"))
-          .append(" hud=").append(p.getBoolean(PREF_FPS_HUD, false))
+          .append(" hud=").append(p.getBoolean(PREF_FPS_HUD, true))
           .append(" turbo=").append(p.getBoolean(PREF_ADRENO_TURBO, false))
-          .append(" perf=").append(p.getBoolean(PREF_PERF_LOG, true))
+          .append(" perf=").append(p.getBoolean(PREF_PERF_LOG, false))
           .append(" cpu=").append(p.getString(PREF_CPU_CORES, "auto"))
           .append(" shaders=").append(p.getString(PREF_SHADER_THREADS, "2")).append('\n');
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
@@ -531,18 +585,18 @@ public class Launcher extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(28), dp(22), dp(28), dp(22));
-        col.setBackgroundColor(Color.rgb(18, 14, 16));
+        col.setBackgroundColor(Color.rgb(15, 22, 32));
 
         TextView title = new TextView(this);
         title.setText(R.string.app_name);
-        title.setTextColor(Color.rgb(218, 56, 58));
+        title.setTextColor(Color.rgb(105, 222, 190));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
 
         TextView credit = new TextView(this);
         credit.setText("Modified and Enhanced by XHYN_PH");
-        credit.setTextColor(Color.rgb(236, 132, 134));
+        credit.setTextColor(Color.rgb(155, 191, 207));
         credit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         credit.setPaintFlags(credit.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         credit.setPadding(0, dp(2), 0, dp(4));
@@ -554,12 +608,12 @@ public class Launcher extends Activity {
 
         TextView sub = new TextView(this);
         sub.setText(getString((!BuildConfig.LAZY_JIT || Re2Activity.hasBundledAot(this)) ? R.string.subtitle_aot : R.string.subtitle_lazy, BuildConfig.VERSION_NAME));
-        sub.setTextColor(Color.rgb(182, 174, 170));
+        sub.setTextColor(Color.rgb(158, 176, 194));
         sub.setPadding(0, 0, 0, dp(14));
         col.addView(sub);
 
         status = new TextView(this);
-        status.setTextColor(Color.rgb(236, 232, 228));
+        status.setTextColor(Color.rgb(228, 237, 246));
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         status.setPadding(0, 0, 0, dp(8));
         col.addView(status);
@@ -569,7 +623,7 @@ public class Launcher extends Activity {
         bar.setVisibility(View.GONE);
         col.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
 
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -587,11 +641,18 @@ public class Launcher extends Activity {
         cancelBtn.setText(R.string.btn_cancel);
         cancelBtn.setVisibility(View.GONE);
         cancelBtn.setOnClickListener(v -> { if (importer != null) importer.cancel(); });
-        row.addView(play, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f));
+        styleButton(play, true);
+        col.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(importBtn, wp);
-        row.addView(packBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.2f));
+        row.addView(packBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
         row.addView(cancelBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         col.addView(row);
+
+        sectionLabel(col, R.string.section_performance);
+        Button profileBtn = new Button(this);
+        profileBtn.setText(R.string.btn_sd7_profile);
+        profileBtn.setOnClickListener(v -> applySd7Profile());
+        col.addView(profileBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout settingsRow1 = new LinearLayout(this);
         settingsRow1.setOrientation(LinearLayout.HORIZONTAL);
@@ -624,6 +685,10 @@ public class Launcher extends Activity {
         settingsRow1.addView(resBtn, wp);
         settingsRow1.addView(fpsBtn, wp);
         col.addView(settingsRow1);
+        fsrBtn = new Button(this);
+        fsrBtn.setOnClickListener(v -> chooseFsr());
+        col.addView(fsrBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sectionLabel(col, R.string.section_driver);
 
         LinearLayout settingsRow2 = new LinearLayout(this);
         settingsRow2.setOrientation(LinearLayout.HORIZONTAL);
@@ -653,11 +718,12 @@ public class Launcher extends Activity {
             p.edit().putString(PREF_TOUCH, next).apply();
             updateSettingButtons();
         });
-        settingsRow2.addView(drvBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        settingsRow2.addView(drvBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         settingsRow2.addView(importDrvBtn, wp);
         settingsRow2.addView(removeDrvBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         settingsRow2.addView(touchBtn, wp);
         col.addView(settingsRow2);
+        sectionLabel(col, R.string.section_advanced);
 
         LinearLayout settingsRow3 = new LinearLayout(this);
         settingsRow3.setOrientation(LinearLayout.HORIZONTAL);
@@ -665,7 +731,7 @@ public class Launcher extends Activity {
         hudBtn = new Button(this);
         hudBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            p.edit().putBoolean(PREF_FPS_HUD, !p.getBoolean(PREF_FPS_HUD, false)).apply();
+            p.edit().putBoolean(PREF_FPS_HUD, !p.getBoolean(PREF_FPS_HUD, true)).apply();
             updateSettingButtons();
         });
         turboBtn = new Button(this);
@@ -677,7 +743,7 @@ public class Launcher extends Activity {
         perfLogBtn = new Button(this);
         perfLogBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            p.edit().putBoolean(PREF_PERF_LOG, !p.getBoolean(PREF_PERF_LOG, true)).apply();
+            p.edit().putBoolean(PREF_PERF_LOG, !p.getBoolean(PREF_PERF_LOG, false)).apply();
             updateSettingButtons();
         });
         settingsRow3.addView(hudBtn, wp);
@@ -707,7 +773,7 @@ public class Launcher extends Activity {
         aspectBtn = new Button(this);
         aspectBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            String cur = p.getString(PREF_ASPECT, "full");
+            String cur = p.getString(PREF_ASPECT, "16_9");
             String next = "full".equals(cur) ? "16_9" : "16_9".equals(cur) ? "16_10" : "16_10".equals(cur) ? "4_3" : "full";
             p.edit().putString(PREF_ASPECT, next).apply();
             updateSettingButtons();
@@ -744,7 +810,7 @@ public class Launcher extends Activity {
         frameQueueBtn = new Button(this);
         frameQueueBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            int cur = p.getInt(PREF_FRAME_QUEUE, 1);
+            int cur = p.getInt(PREF_FRAME_QUEUE, 2);
             int next = (cur == 1) ? 2 : (cur == 2) ? 3 : 1;
             p.edit().putInt(PREF_FRAME_QUEUE, next).apply();
             updateSettingButtons();
@@ -765,7 +831,7 @@ public class Launcher extends Activity {
         dxvkBtn = new Button(this);
         dxvkBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            String cur = p.getString(PREF_DXVK_VER, "1.9.2");
+            String cur = p.getString(PREF_DXVK_VER, "2.6.9");
             String next = "2.6.9".equals(cur) ? "1.9.2" : "2.6.9";
             p.edit().putString(PREF_DXVK_VER, next).apply();
             updateSettingButtons();
@@ -802,6 +868,7 @@ public class Launcher extends Activity {
         col.addView(settingsRow7);
         updateSettingButtons();
 
+        sectionLabel(col, R.string.section_diagnostics);
         LinearLayout toolsRow = new LinearLayout(this);
         toolsRow.setOrientation(LinearLayout.HORIZONTAL);
         toolsRow.setPadding(0, dp(6), 0, 0);
@@ -831,16 +898,23 @@ public class Launcher extends Activity {
         exportLogBtn.setOnClickListener(v -> exportRuntimeLog());
         toolsRow.addView(exportLogBtn, wp);
         col.addView(toolsRow);
+        for (Button button : new Button[] {importBtn, packBtn, cancelBtn, profileBtn,
+                presetBtn, resBtn, fpsBtn, fsrBtn, drvBtn, importDrvBtn, removeDrvBtn, touchBtn,
+                hudBtn, turboBtn, perfLogBtn, cpuBtn, shaderBtn, aspectBtn, interlacedBtn,
+                gpuProfBtn, frameQueueBtn, tbdrSafeBtn, dxvkBtn, asyncBtn, vramBtn, rumbleBtn,
+                clearJitBtn, copyLogBtn, exportLogBtn}) {
+            if (button != null) styleButton(button, button == profileBtn);
+        }
 
         helpView = new TextView(this);
-        helpView.setTextColor(Color.rgb(164, 156, 154));
+        helpView.setTextColor(Color.rgb(158, 176, 194));
         helpView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         helpView.setPadding(0, dp(14), 0, 0);
         col.addView(helpView);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
-        sv.setBackgroundColor(Color.rgb(18, 14, 16));
+        sv.setBackgroundColor(Color.rgb(15, 22, 32));
         sv.addView(col);
         setContentView(sv);
         refresh();
@@ -937,19 +1011,20 @@ public class Launcher extends Activity {
         i.putExtra("res_mode", p.getString(PREF_RES, defaultRes()));
         i.putExtra("gfx_preset", p.getString(PREF_PRESET, defaultPreset()));
         i.putExtra("fps_cap", p.getInt(PREF_FPS, defaultFps()));
+        i.putExtra("fsr_mode", FSR_MODES[fsrIndex(p)]);
         i.putExtra("touch_mode", p.getString(PREF_TOUCH, "auto"));
-        i.putExtra("fps_hud", p.getBoolean(PREF_FPS_HUD, false));
+        i.putExtra("fps_hud", p.getBoolean(PREF_FPS_HUD, true));
         i.putExtra("adreno_turbo", p.getBoolean(PREF_ADRENO_TURBO, false));
-        i.putExtra("perf_log", p.getBoolean(PREF_PERF_LOG, true));
+        i.putExtra("perf_log", p.getBoolean(PREF_PERF_LOG, false));
         i.putExtra("cpu_cores", p.getString(PREF_CPU_CORES, "auto"));
         i.putExtra("shader_threads", p.getString(PREF_SHADER_THREADS, "2"));
-        i.putExtra("aspect_mode", p.getString(PREF_ASPECT, "full"));
+        i.putExtra("aspect_mode", p.getString(PREF_ASPECT, "16_9"));
         i.putExtra("interlaced_mode", p.getString(PREF_INTERLACED, "auto"));
         i.putExtra("gpu_prof", p.getBoolean(PREF_GPU_PROF, false));
-        i.putExtra("frame_queue", p.getInt(PREF_FRAME_QUEUE, 1));
+        i.putExtra("frame_queue", p.getInt(PREF_FRAME_QUEUE, 2));
         i.putExtra("tbdr_safe", p.getBoolean(PREF_TBDR_SAFE, false));
         String overrideDxvk = getIntent() != null ? getIntent().getStringExtra("dxvk_ver") : null;
-        i.putExtra("dxvk_ver", overrideDxvk != null ? overrideDxvk : p.getString(PREF_DXVK_VER, "1.9.2"));
+        i.putExtra("dxvk_ver", overrideDxvk != null ? overrideDxvk : p.getString(PREF_DXVK_VER, "2.6.9"));
         i.putExtra("dxvk_async", p.getString(PREF_DXVK_ASYNC, "gpl_async"));
         i.putExtra("vram_mb", p.getString(PREF_VRAM_MB, "auto"));
         i.putExtra("rumble_mode", p.getInt(PREF_RUMBLE, 3));

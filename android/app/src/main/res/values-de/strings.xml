@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Resident Evil 2</string>
+    <string name="app_name">Project Raccoon SD7G3</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT + Lazy-JIT-Fallback für Android (v%1$s)</string>
     <string name="btn_play">Spielen</string>
@@ -27,8 +27,8 @@
     <string name="fps_48">48 FPS (Ausgewogen)</string>
     <string name="fps_60">60 FPS (Flüssig)</string>
     <string name="setting_driver">Vulkan-Treiber: %1$s</string>
-    <string name="drv_auto">Auto (Turnip auf Adreno 6xx / 7xx &lt;Vk1.3)</string>
-    <string name="drv_turnip">Gebündeltes Turnip</string>
+    <string name="drv_auto">Auto (Adreno 720, Android 14+)</string>
+    <string name="drv_turnip">Gebündeltes Turnip R3 (Adreno 720 Test)</string>
     <string name="drv_system">System-Vulkan</string>
     <string name="drv_custom">Benutzerdefiniert: %1$s</string>
     <string name="drv_imported">Vulkan-Treiber importiert: %1$s</string>
@@ -114,4 +114,15 @@
     <string name="imp_zip_bad_local">Defekter ZIP-Local-Header für %1$s</string>
     <string name="imp_zip_bad_method">Nicht unterstützte ZIP-Kompression (%1$d) für %2$s</string>
     <string name="imp_write_failed">kann nicht schreiben: %1$s</string>
+    <string name="section_performance">Leistungsprofil</string>
+    <string name="section_driver">Vulkan-Treiber und Eingabe</string>
+    <string name="section_advanced">Erweiterte Einstellungen</string>
+    <string name="section_diagnostics">Diagnose</string>
+    <string name="btn_sd7_profile">Snapdragon 7 Gen 3 Profil anwenden · 720p / 60 FPS</string>
+    <string name="setting_fsr">FSR: %1$s</string>
+    <string name="fsr_title">FidelityFX Super Resolution</string>
+    <string name="fsr_ultra_quality">Ultra-Qualität</string>
+    <string name="fsr_quality">Qualität</string>
+    <string name="fsr_balanced">Ausgewogen</string>
+    <string name="fsr_performance">Leistung</string>
 </resources>

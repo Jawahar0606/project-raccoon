@@ -1,6 +1,7 @@
 // Custom Vulkan driver loader via libadrenotools (BSD-2-Clause) for Project Raccoon (RE Engine 2019).
 // Supports:
-//   - RE2_VK_DRIVER=auto   : Auto-select dedicated bundled Mesa Turnip on Adreno 720; System Vulkan otherwise.
+//   - RE2_VK_DRIVER=auto   : Select the experimental bundled R3 Turnip on Adreno 720
+//                            (Android 14+); use stock Vulkan elsewhere.
 //   - RE2_VK_DRIVER=turnip : Force bundled Mesa Turnip (libvulkan_turnip.so).
 //   - RE2_VK_DRIVER=system : Force stock System Vulkan driver.
 //   - RE2_VK_DRIVER_DIR + RE2_VK_DRIVER_LIB : Load user-imported custom Vulkan driver (.zip/.so)
@@ -9,6 +10,7 @@
 // Two-stage SELinux-safe GPU detection: /sys/class/kgsl/kgsl-3d0/gpu_model with fallback through
 // system libvulkan.so -> vkGetPhysicalDeviceProperties (vendorID == 0x5143).
 #include <android/log.h>
+#include <android/api-level.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <cctype>
@@ -35,7 +37,7 @@ static void setSummary(const char* fmt, const char* a, const char* b = "", const
 }
 
 #ifdef RE2_ADRENOTOOLS
-static bool probeVulkanDriverHasAdapter(void* gipaRaw, std::string* outName = nullptr) {
+static bool probeVulkanDriverHasAdapter(void* gipaRaw, std::string* outName = nullptr, uint32_t* outVendor = nullptr) {
     auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(gipaRaw);
     if (!gipa) return false;
     auto createInst = reinterpret_cast<PFN_vkCreateInstance>(gipa(VK_NULL_HANDLE, "vkCreateInstance"));
@@ -56,10 +58,12 @@ static bool probeVulkanDriverHasAdapter(void* gipaRaw, std::string* outName = nu
     if (ok && outName && getProps) {
         VkPhysicalDevice dev = VK_NULL_HANDLE;
         uint32_t one = 1;
-        if (enumDevs(inst, &one, &dev) == VK_SUCCESS && dev != VK_NULL_HANDLE) {
+        const VkResult result = enumDevs(inst, &one, &dev);
+        if ((result == VK_SUCCESS || result == VK_INCOMPLETE) && one > 0 && dev != VK_NULL_HANDLE) {
             VkPhysicalDeviceProperties props{};
             getProps(dev, &props);
             *outName = props.deviceName;
+            if (outVendor) *outVendor = props.vendorID;
         }
     }
     if (destroyInst) destroyInst(inst, nullptr);
@@ -99,7 +103,8 @@ static std::string querySystemVulkanGpu(uint32_t* outVendorId, uint32_t* outApiV
                 auto destroyInst = reinterpret_cast<PFN_vkDestroyInstance>(gipa(inst, "vkDestroyInstance"));
                 uint32_t count = 1;
                 VkPhysicalDevice dev = VK_NULL_HANDLE;
-                if (enumDevs && getProps && enumDevs(inst, &count, &dev) == VK_SUCCESS && count > 0 && dev) {
+                const VkResult result = enumDevs && getProps ? enumDevs(inst, &count, &dev) : VK_ERROR_INITIALIZATION_FAILED;
+                if ((result == VK_SUCCESS || result == VK_INCOMPLETE) && count > 0 && dev) {
                     VkPhysicalDeviceProperties props{};
                     getProps(dev, &props);
                     if (outVendorId) *outVendorId = props.vendorID;
@@ -114,20 +119,17 @@ static std::string querySystemVulkanGpu(uint32_t* outVendorId, uint32_t* outApiV
     return name;
 }
 
-static bool isTurnipAutoGpu(const std::string& raw, uint32_t vendorId, uint32_t /*sysApiVersion*/) {
-    if (vendorId != 0 && vendorId != 0x5143) return false; // 0x5143 = Qualcomm
+static bool isAdreno720(const std::string& raw) {
     std::string lower;
     lower.reserve(raw.size());
-    for (char c : raw) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    for (char c : raw)
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     size_t pos = lower.find("adreno");
     if (pos == std::string::npos) return false;
     pos += 6;
     while (pos < lower.size() && !std::isdigit(static_cast<unsigned char>(lower[pos]))) ++pos;
-    if (pos >= lower.size()) return false;
-    // This fork bundles the dedicated 710/720 test driver.
-    size_t end = pos;
-    while (end < lower.size() && std::isdigit(static_cast<unsigned char>(lower[end]))) ++end;
-    return lower.substr(pos, end - pos) == "720";
+    return lower.compare(pos, 3, "720") == 0 &&
+        (pos + 3 == lower.size() || !std::isdigit(static_cast<unsigned char>(lower[pos + 3])));
 }
 #endif
 
@@ -138,10 +140,12 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
         adrenotools_set_turbo(true);
         __android_log_print(ANDROID_LOG_INFO, "RE2Recomp", "Adreno turbo clocks enabled (adrenotools_set_turbo)");
     }
-    uint32_t vendorId = 0, sysApiVersion = 0;
+    uint32_t vendorId = 0;
     std::string detectedGpu = readKgslModel();
-    std::string vkGpu = querySystemVulkanGpu(&vendorId, &sysApiVersion);
+    std::string vkGpu = querySystemVulkanGpu(&vendorId, nullptr);
     if (detectedGpu.empty()) detectedGpu = vkGpu;
+    const bool targetGpu = (vendorId == 0 || vendorId == 0x5143) &&
+        (isAdreno720(detectedGpu) || isAdreno720(vkGpu));
     if (!detectedGpu.empty()) std::snprintf(g_vk_gpu, sizeof(g_vk_gpu), "%s", detectedGpu.c_str());
 
     Dl_info dli{};
@@ -176,7 +180,7 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
             drvDir = hooks;
             drvLib = "libvulkan_turnip.so";
         } else {
-            if (!isTurnipAutoGpu(detectedGpu, vendorId, sysApiVersion)) {
+            if (!targetGpu || android_get_device_api_level() < 34) {
                 setSummary("Vulkan driver: System (auto, gpu='%s')", detectedGpu.c_str());
                 return;
             }
@@ -185,6 +189,14 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
         }
     }
 
+    // R3 A710/A720/A722 test release recommends sysmem (rather than GMEM).
+    // Only tune the bundled driver on this target GPU, never override a user's env.
+    const bool addedSysmem = !isCustom && targetGpu && !std::getenv("TU_DEBUG")
+        && setenv("TU_DEBUG", "sysmem", 0) == 0;
+    if (!isCustom && targetGpu) {
+        const char* debug = std::getenv("TU_DEBUG");
+        __android_log_print(ANDROID_LOG_INFO, "RE2Recomp", "Adreno 720 Turnip R3: TU_DEBUG=%s", debug ? debug : "");
+    }
     if (!drvDir.empty() && drvDir.back() != '/') drvDir += '/';
     void* h = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM,
         tempDir && *tempDir ? tempDir : nullptr, hooks.c_str(), drvDir.c_str(), drvLib.c_str(), nullptr, nullptr);
@@ -195,11 +207,14 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
     if (h) {
         void* fn = dlsym(h, "vkGetInstanceProcAddr");
         std::string devName;
-        if (fn && probeVulkanDriverHasAdapter(fn, &devName)) {
+        uint32_t adapterVendor = 0;
+        if (fn && probeVulkanDriverHasAdapter(fn, &devName, &adapterVendor)) {
             std::string devLower;
             for (char c : devName) devLower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            if (!isCustom && devLower.find("turnip") == std::string::npos) {
+            if (!isCustom && (devLower.find("turnip") == std::string::npos ||
+                    (targetGpu && (!isAdreno720(devName) || adapterVendor != 0x5143)))) {
                 dlclose(h);
+                if (addedSysmem) unsetenv("TU_DEBUG");
                 setSummary("Vulkan driver: System fallback (Turnip hook fell back to '%s', gpu='%s')",
                     devName.empty() ? drvLib.c_str() : devName.c_str(), detectedGpu.c_str());
                 return;
@@ -211,7 +226,7 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
                     (extName && *extName) ? extName : drvLib.c_str(),
                     full.c_str(), detectedGpu.c_str());
             } else {
-                setSummary("Vulkan driver: Mesa Turnip ('%s', gpu='%s')",
+                setSummary("Vulkan driver: Banners Turnip 27.0.0 R3 ('%s', gpu='%s')",
                     devName.empty() ? drvLib.c_str() : devName.c_str(), detectedGpu.c_str());
             }
         } else {
@@ -221,6 +236,7 @@ extern "C" void re2LoadCustomVulkanDriver(const char* tempDir) {
     } else {
         setSummary("Vulkan driver: System fallback (adrenotools failed for %s, gpu='%s')", drvLib.c_str(), detectedGpu.c_str());
     }
+    if (!g_vk_gipa && addedSysmem) unsetenv("TU_DEBUG");
 #else
     (void)tempDir;
     setSummary("Vulkan driver: System (libadrenotools disabled)", "");
