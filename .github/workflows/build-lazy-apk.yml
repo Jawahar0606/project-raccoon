@@ -37,15 +37,16 @@ jobs:
           echo "2b57f098ce6f9f80ea256e7bc409e6a489e66983857ac606c2396cb52727fead  $driver" | sha256sum -c -
           readelf -hW "$driver" | grep 'AArch64'
           readelf -lW "$driver" | awk '/ LOAD / { if ($NF != "0x4000" && $NF != "0x10000") bad=1; count++ } END { if (bad || !count) exit 1 }'
-          mv "$apk" out/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
-          (cd out && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk > SHA256SUMS.txt)
-          cat out/SHA256SUMS.txt
+          mkdir -p artifact
+          cp "$apk" artifact/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
+          (cd artifact && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk > SHA256SUMS.txt)
+          cat artifact/SHA256SUMS.txt
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
           name: project-raccoon-adreno720-720p60
           path: |
-            out/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
-            out/SHA256SUMS.txt
+            artifact/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
+            artifact/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
