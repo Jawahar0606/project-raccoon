@@ -81,6 +81,9 @@ extern void w64_jit_set_eh_hook(void *eh_call_fn);
 extern int32_t w64_jit_init(uint64_t image_base, const uint8_t *image_bytes, size_t image_size, const char *cache_dir);
 extern int32_t w64_jit_add_image(uint64_t image_base, const uint8_t *image_bytes, size_t image_size);
 extern int32_t w64_jit_call(SeCpu *c, uint64_t target);
+#ifdef __ANDROID__
+extern int32_t w64_aot_has_entry(uint64_t target);
+#endif
 extern int32_t w64_jit_call_raw(SeCpu *c, uint64_t target);
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
 
@@ -508,12 +511,21 @@ int w64_jit_setup(const char *userdir)
 {
     if (g_nmods <= 0) return -1;
     char cdir[1200];
+#ifdef __ANDROID__
+    const char *aot_dir = getenv("RE2_AOT_DIR");
+    if (!aot_dir || !*aot_dir || strlen(aot_dir) >= sizeof cdir) {
+        w64_log("[aot] ERROR: private AOT directory missing");
+        return -1;
+    }
+    snprintf(cdir, sizeof cdir, "%s", aot_dir);
+#else
     snprintf(cdir, sizeof cdir, "%s/jit_cache", userdir && *userdir ? userdir : ".");
     mkdir(cdir, 0777);
+#endif
     w64_jit_set_eh_hook((void *)(uintptr_t)w64_jit_eh_call);
     if (w64_jit_init(g_mods[0].base, (const uint8_t *)(uintptr_t)g_mods[0].base,
                      (size_t)g_mods[0].size, cdir) != 0) {
-        w64_log("[jit] w64_jit_init failed");
+        w64_log("[aot] ERROR: unable to initialize matching precompiled code (see stderr.log)");
         return -1;
     }
     for (int i = 1; i < g_nmods; i++) {
@@ -525,8 +537,13 @@ int w64_jit_setup(const char *userdir)
     }
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
+#ifdef __ANDROID__
+    w64_log("[aot] strict AOT ready (%d PE images, %llu precompiled functions; JIT disabled)",
+            g_nmods, (unsigned long long)cached);
+#else
     w64_log("[jit] Lazy JIT ready (%d PE images, %llu cached functions from %s)",
             g_nmods, (unsigned long long)cached, cdir);
+#endif
     g_jit_ready = 1;
     return 0;
 }
@@ -559,6 +576,13 @@ void w64_jit_sync_fault(CPU *c)
 int w64_jit_dispatch(CPU *c, uint64_t target)
 {
     if (!g_jit_ready) return 0;
+#ifdef __ANDROID__
+    if (!w64_aot_has_entry(target)) {
+        w64_fatal(c, "[aot] ERROR: missing offline-compiled guest target 0x%llx",
+                  (unsigned long long)target);
+        return 1;
+    }
+#endif
     SeCpu *sc = t_secpu;
     SeCpu *volatile prev_active = t_active_secpu;
     int nested = (sc != NULL);

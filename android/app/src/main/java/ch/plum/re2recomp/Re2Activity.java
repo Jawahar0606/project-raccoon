@@ -122,7 +122,7 @@ public class Re2Activity extends SDLActivity {
         String g = getIntent() != null ? getIntent().getStringExtra("game_dir") : null;
         String u = getIntent() != null ? getIntent().getStringExtra("user_dir") : null;
         String userPath = u != null ? u : Launcher.userDir(this).getAbsolutePath();
-        seedBundledAotCache(this, new File(userPath, "jit_cache"));
+        // Strict AOT uses the app-private imported bundle, never an external JIT cache.
         return new String[] {
             g != null ? g : Launcher.gameDir(this).getAbsolutePath(),
             userPath
@@ -166,6 +166,8 @@ public class Re2Activity extends SDLActivity {
         /* Accessible saves in Android/media/<pkg>/saves */
         String saveDir = (in != null && in.hasExtra("save_dir")) ? in.getStringExtra("save_dir") : Launcher.saveDir(this).getAbsolutePath();
         nativeSetenv("W64_SAVEDIR", saveDir);
+        nativeSetenv("RE2_AOT_DIR", AotBundle.directory(this).getAbsolutePath());
+        nativeSetenv("SE64_JIT_TSO", "3");
 
         /* Graphics preset, FPS cap, and performance tuning switches */
         String preset = (in != null && in.hasExtra("gfx_preset")) ? in.getStringExtra("gfx_preset") : prefs.getString(Launcher.PREF_PRESET, "low");

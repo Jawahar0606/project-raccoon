@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Project Raccoon SD7G3</string>
+    <string name="app_name">Project Raccoon SD7G3 AOT</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT für Android (v%1$s)</string>
-    <string name="subtitle_aot">ARM64 AOT + Lazy-JIT-Fallback für Android (v%1$s)</string>
+    <string name="subtitle_aot">ARM64-AOT · ohne CPU-JIT zur Laufzeit (v%1$s)</string>
     <string name="btn_play">Spielen</string>
     <string name="btn_import_folder">Ordner wählen</string>
     <string name="btn_import_pack">Datenpaket (ZIP) wählen</string>
     <string name="btn_cancel">Abbrechen</string>
     <string name="btn_import_driver">Vulkan-Treiber importieren (.zip / .so)</string>
     <string name="btn_remove_driver">Eigenen Treiber entfernen</string>
-    <string name="btn_clear_jit_cache">JIT-Cache leeren (%1$s)</string>
+    <string name="btn_clear_jit_cache">Grafikcache leeren (%1$s)</string>
     <string name="btn_copy_log">Runtime-Log kopieren</string>
     <string name="btn_export_log">Log für GitHub exportieren</string>
     <string name="setting_preset">Grafik: %1$s</string>
@@ -82,7 +82,7 @@
     <string name="status_source_sdcard">SD-Karte</string>
     <string name="status_source_hub">OBB / Plum Hub</string>
     <string name="status_no_data">Noch keine Spieldaten. Bitte deine PC-Version von RE Engine (2019) (DX11 Non-RT) importieren oder per USB/SD-Karte kopieren.</string>
-    <string name="status_jit_cache_cleared">JIT-Code-Cache geleert. Funktionen werden beim nächsten Start frisch kompiliert.</string>
+    <string name="status_jit_cache_cleared">Grafikcache geleert. Privates AOT-Paket bleibt erhalten.</string>
     <string name="status_jit_cache_empty">leer</string>
     <string name="status_log_copied">Diagnose-Header + Runtime-Log in die Zwischenablage kopiert (%1$d KB).</string>
     <string name="status_log_empty">Noch kein Runtime-Log vorhanden. Diagnose-Header wurde kopiert.</string>
@@ -125,4 +125,15 @@
     <string name="fsr_quality">Qualität</string>
     <string name="fsr_balanced">Ausgewogen</string>
     <string name="fsr_performance">Leistung</string>
+    <string name="aot_import">Privates ARM64-AOT-Paket importieren</string>
+    <string name="aot_trust_warning">Wähle nur das Paket, das du selbst mit dem passenden PC-Werkzeug erstellt hast. Es enthält ausführbaren Maschinencode. Importiere keine Pakete von Fremden. JIT ist in dieser Version deaktiviert.</string>
+    <string name="aot_required">Spiel gefunden. Importiere vor dem Start das passende, am PC erstellte AOT-Paket.</string>
+    <string name="aot_importing">Privaten vorkompilierten Code importieren…</string>
+    <string name="aot_imported">AOT-Paket importiert. Prüfe die passenden Spieldateien und starte dann.</string>
+    <string name="aot_import_failed">AOT-Import fehlgeschlagen: %1$s</string>
+    <string name="aot_invalid_name">Wähle den ursprünglichen re2jit-v4-AOT-Dateinamen des PC-Werkzeugs (TSO 3).</string>
+    <string name="aot_storage_error">Privater AOT-Speicher konnte nicht erstellt werden.</string>
+    <string name="aot_invalid_bundle">Ungültiges oder unvollständiges AOT-Paket.</string>
+    <string name="aot_too_large">Das AOT-Paket überschreitet die Sicherheitsgrenze von 4 GiB.</string>
+    <string name="aot_launch_failed">AOT-Start fehlgeschlagen. Exportiere das Laufzeitprotokoll. %1$s</string>
 </resources>

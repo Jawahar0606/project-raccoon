@@ -46,9 +46,14 @@ impl JitEngine {
         if let Some(hit) = self.nt_table.get_tagged(target) {
             return Some(hit);
         }
-        self.find_or_compile(target)
+        // Android AOT edition must never compile guest code at runtime.
+        #[cfg(target_os = "android")]
+        { None }
+        #[cfg(not(target_os = "android"))]
+        { self.find_or_compile(target) }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn find_or_compile(&self, target: u64) -> Option<(SeNtFn64, bool)> {
         if let Some(hit) = self.nt_table.get_tagged(target) {
             return Some(hit);
@@ -195,6 +200,11 @@ pub unsafe extern "C" fn w64_jit_init(
     } else {
         ""
     };
+    #[cfg(target_os = "android")]
+    let (dc, loaded) = (None, DiskCache::open_aot_only(
+        cache_dir_str, &pe_sha16, image_size as u64, &eng.arena, &eng.nt_table,
+    ));
+    #[cfg(not(target_os = "android"))]
     let (dc, loaded) = DiskCache::open_and_load(
         cache_dir_str,
         &pe_sha16,
@@ -202,6 +212,11 @@ pub unsafe extern "C" fn w64_jit_init(
         &eng.arena,
         &eng.nt_table,
     );
+    #[cfg(target_os = "android")]
+    if loaded == 0 {
+        eprintln!("[aot] ERROR: no complete matching AOT bundle for sha16={pe_sha16}; prepare the exact executable on the PC");
+        return -1;
+    }
     eng.cache_loaded_count.store(loaded as u64, Ordering::Relaxed);
     *eng.cache.write().unwrap() = dc;
 
@@ -247,6 +262,11 @@ pub unsafe extern "C" fn w64_jit_add_image(
 }
 
 #[no_mangle]
+pub extern "C" fn w64_aot_has_entry(target: u64) -> i32 {
+    engine().nt_table.get_tagged(target).is_some() as i32
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn w64_jit_call(c: *mut SeCpu, mut target: u64) -> i32 {
     if c.is_null() {
         return SE_TARGET;
@@ -278,6 +298,8 @@ pub unsafe extern "C" fn w64_jit_call_raw(c: *mut SeCpu, mut target: u64) -> i32
     }
     let eng = engine();
     let Some((func, _)) = eng.nt_fast_lookup(target) else {
+        #[cfg(target_os = "android")]
+        eprintln!("[aot] ERROR: missing offline-compiled continuation 0x{target:x}");
         (*c).rip = target;
         (*c).error = SE_TARGET;
         return SE_TARGET;

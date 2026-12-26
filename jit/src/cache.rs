@@ -189,6 +189,7 @@ fn load_cache_file(
                     relocs.push((off, id));
                 }
                 if patch_relocs(&mut code_buf, &relocs).is_err() {
+                    valid_len -= 24 + (reloc_count as u64) * 8 + (code_len as u64);
                     break;
                 }
                 pending_bytes += code_buf.len();
@@ -247,6 +248,32 @@ pub struct DiskCache {
 }
 
 impl DiskCache {
+    /// Strict AOT mode: load only a matching, complete, read-only bundle, never
+    /// mutable JIT overlays. The directory is app-private on Android.
+    pub fn open_aot_only(
+        cache_dir: &str,
+        pe_sha16: &str,
+        pe_size: u64,
+        arena: &WxArena,
+        nt_table: &CodeTable,
+    ) -> usize {
+        nt_table.clear();
+        if cache_dir.is_empty() { return 0; }
+        let arch = if cfg!(target_arch = "aarch64") { "aarch64" }
+            else if cfg!(target_arch = "x86_64") { "x86_64" } else { "other" };
+        let Some(path) = find_compatible_aot_bundle(
+            Path::new(cache_dir), arch, host_arm64_caps(), arm_tso_mode(), pe_sha16,
+        ) else { return 0; };
+        let res = load_cache_file(&path, pe_size, arena, nt_table, false);
+        if !res.header_ok || res.loaded == 0
+            || fs::metadata(&path).map(|m| m.len()).ok() != Some(res.valid_len) {
+            nt_table.clear();
+            return 0;
+        }
+        eprintln!("[aot] loaded {} precompiled functions ({} bytes)", res.loaded, res.valid_len);
+        res.loaded
+    }
+
     pub fn open_and_load(
         cache_dir: &str,
         pe_sha16: &str,
@@ -442,6 +469,16 @@ mod tests {
         let aot_len_before = fs::metadata(&aot_c0).unwrap().len();
         dc.as_ref().unwrap().append(0x14000_4000, 0, &mk_dummy());
         assert_eq!(fs::metadata(&aot_c0).unwrap().len(), aot_len_before);
+        // Strict mode loads the private AOT file, not the overlay we just appended.
+        let strict_table = CodeTable::new();
+        assert_eq!(DiskCache::open_aot_only(dir.to_str().unwrap(), sha16, pe_size, &arena, &strict_table), 2);
+        assert!(strict_table.get_tagged(0x14000_4000).is_none());
+        assert_eq!(DiskCache::open_aot_only(dir.to_str().unwrap(), "0000000000000000", pe_size, &arena, &CodeTable::new()), 0);
+        // A truncated final record must reject the entire strict bundle.
+        OpenOptions::new().write(true).open(&aot_c0).unwrap().set_len(aot_len_before - 1).unwrap();
+        let broken = CodeTable::new();
+        assert_eq!(DiskCache::open_aot_only(dir.to_str().unwrap(), sha16, pe_size, &arena, &broken), 0);
+        assert!(broken.get_tagged(0x14000_1000).is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 }

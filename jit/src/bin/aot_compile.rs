@@ -7,6 +7,7 @@
 //! (< 2 GB RAM), and pairs seamlessly with the embedded `re2jit-v4` Cranelift Lazy-JIT fallback
 //! for any unharvested functions or older-CPU fallback.
 
+use iced_x86::{FlowControl, OpKind};
 use re2jit::cache::{AotBundleWriter, CACHE_VERSION, FLAG_EH};
 use re2jit::decoder::{decode_function, MappedPe};
 use re2jit::lower::{
@@ -175,7 +176,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
         eprintln!(
-            "Usage: {} <RE2_game_dir_or_re2.exe> <out_dir> [--jobs N] [--caps 0..7] [--tso 0..3] [--limit N]",
+            "Usage: {} <RE2_game_dir_or_re2.exe> <out_dir> [--jobs N] [--caps 0..7] [--tso 0..3] [--limit N] [--extra-target 0xADDRESS]",
             args[0]
         );
         std::process::exit(2);
@@ -189,6 +190,7 @@ fn main() {
     let mut caps: u32 = 0; // Portable baseline ARMv8-A by default (runs on 100% of ARM64 devices)
     let mut tso: u32 = 3;  // Full x86-TSO LDAR/STLR (matches Android ARM64 default SE64_JIT_TSO=3)
     let mut limit: Option<usize> = None;
+    let mut extra_targets = BTreeSet::new();
 
     let mut i = 3;
     while i < args.len() {
@@ -203,6 +205,15 @@ fn main() {
             }
             "--tso" if i + 1 < args.len() => {
                 tso = args[i + 1].parse::<u32>().unwrap_or(3).min(3);
+                i += 2;
+            }
+            "--extra-target" if i + 1 < args.len() => {
+                let value = args[i + 1].trim_start_matches("0x");
+                let target = u64::from_str_radix(value, 16).unwrap_or_else(|_| {
+                    eprintln!("[re2-aot] invalid extra guest address: {}", args[i + 1]);
+                    std::process::exit(2);
+                });
+                extra_targets.insert(target);
                 i += 2;
             }
             "--limit" if i + 1 < args.len() => {
@@ -245,6 +256,14 @@ fn main() {
     if entry_va != 0 && pe.contains_code(entry_va) {
         target_set.insert(entry_va);
     }
+    for va in extra_targets {
+        if !pe.contains_code(va) {
+            eprintln!("[re2-aot] extra target 0x{va:x} is outside the executable");
+            std::process::exit(2);
+        }
+        target_set.insert(va);
+    }
+    let mut seen = target_set.clone();
     let mut targets: Vec<u64> = target_set.into_iter().collect();
     if let Some(lim) = limit {
         targets.truncate(lim);
@@ -275,14 +294,25 @@ fn main() {
 
     let isa_arc = aarch64_android_isa_with_caps(caps);
     let isa = isa_arc.as_ref();
-    let next_idx = AtomicUsize::new(0);
     let ok_count = AtomicUsize::new(0);
     let skip_count = AtomicUsize::new(0);
 
-    std::thread::scope(|s| {
+    let mut round = 0usize;
+    let mut attempted = 0usize;
+    // Close over directly referenced functions and split-function continuations.
+    // Indirect targets and exception resumes can still require extra entries.
+    while !targets.is_empty() {
+        round += 1;
+        let total = targets.len();
+        attempted += total;
+        eprintln!("[re2-aot] round={round} targets={total} total_attempted={attempted}");
+        let next_idx = AtomicUsize::new(0);
+        let discovered = Mutex::new(BTreeSet::<u64>::new());
+        std::thread::scope(|s| {
         for _ in 0..jobs {
             s.spawn(|| {
                 let mut local: Vec<(u64, u32, CompiledCode)> = Vec::with_capacity(512);
+                let mut extra = BTreeSet::<u64>::new();
                 let flush_local = |local: &mut Vec<(u64, u32, CompiledCode)>| {
                     if local.is_empty() {
                         return;
@@ -306,6 +336,25 @@ fn main() {
                             skip_count.fetch_add(1, Ordering::Relaxed);
                             continue;
                         };
+                        if limit.is_none() {
+                            for ins in decoded.instructions.values() {
+                                let flow = ins.flow_control();
+                                if matches!(flow, FlowControl::Call | FlowControl::UnconditionalBranch | FlowControl::ConditionalBranch)
+                                    && matches!(ins.op0_kind(), OpKind::NearBranch16 | OpKind::NearBranch32 | OpKind::NearBranch64) {
+                                    let t = ins.near_branch_target();
+                                    if pe.contains_code(t) && (flow == FlowControl::Call || !decoded.instructions.contains_key(&t))
+                                        && !seen.contains(&t) {
+                                        extra.insert(t);
+                                    }
+                                }
+                                if matches!(flow, FlowControl::Next | FlowControl::ConditionalBranch | FlowControl::Call | FlowControl::IndirectCall | FlowControl::XbeginXabortXend) {
+                                    let t = ins.next_ip();
+                                    if pe.contains_code(t) && !decoded.instructions.contains_key(&t) && !seen.contains(&t) {
+                                        extra.insert(t);
+                                    }
+                                }
+                            }
+                        }
                         match compile_function_for_isa_with_tso(&decoded, 0, true, isa, tso) {
                             Ok(code) => {
                                 let flags = if pe.is_eh_entry(va) { FLAG_EH } else { 0 };
@@ -313,8 +362,7 @@ fn main() {
                                 let done = ok_count.fetch_add(1, Ordering::Relaxed) + 1;
                                 if done % 25_000 == 0 {
                                     eprintln!(
-                                        "[re2-aot] progress: {done}/{total} ({:.1}%) in {:.1}s",
-                                        (done as f64) * 100.0 / (total as f64),
+                                        "[re2-aot] compiled total: {done} in {:.1}s",
                                         t0.elapsed().as_secs_f64()
                                     );
                                 }
@@ -329,9 +377,18 @@ fn main() {
                     }
                 }
                 flush_local(&mut local);
+                discovered.lock().unwrap().extend(extra);
             });
         }
-    });
+        });
+        if limit.is_some() { break; }
+        let found = discovered.into_inner().unwrap();
+        targets = found.into_iter().filter(|va| seen.insert(*va)).collect();
+        if seen.len() > 2_000_000 {
+            eprintln!("[re2-aot] ERROR: discovery exceeded safety limit; no completed bundle emitted");
+            std::process::exit(1);
+        }
+    }
 
     let (written_recs, bytes) = writer
         .into_inner()
@@ -343,7 +400,7 @@ fn main() {
         });
 
     eprintln!(
-        "[re2-aot] DONE: compiled={} skipped={} (Lazy-JIT fallback) size={:.2} MiB time={:.1}s -> {}",
+        "[re2-aot] DONE: compiled={} skipped={} (strict AOT: skipped or undiscovered targets will not run) size={:.2} MiB time={:.1}s -> {}",
         written_recs,
         skip_count.load(Ordering::Relaxed),
         (bytes as f64) / (1024.0 * 1024.0),

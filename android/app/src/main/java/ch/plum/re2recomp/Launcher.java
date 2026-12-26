@@ -37,7 +37,7 @@ import java.util.Locale;
  * (Auto / Bundled Turnip / System / Custom .zip/.so), saves, presets, and launches the game.
  */
 public class Launcher extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4;
+    private static final int PICK_FOLDER = 1, PICK_PACK = 2, PICK_DRIVER = 3, EXPORT_LOG = 4, PICK_AOT = 5;
     static final String PREFS = "re2recomp";
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | 1080 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
@@ -63,6 +63,8 @@ public class Launcher extends Activity {
     static final String PREF_TOUCH_SCALE = "touch_scale";     // float 0.8..1.3
 
     private TextView status, helpView;
+    private Button aotBtn;
+    private boolean aotBusy, aotLaunchPending;
     private ProgressBar bar;
     private Button play, importBtn, packBtn, cancelBtn;
     private Button presetBtn, resBtn, fpsBtn, touchBtn, drvBtn, importDrvBtn, removeDrvBtn, clearJitBtn, copyLogBtn, exportLogBtn;
@@ -398,10 +400,10 @@ public class Launcher extends Activity {
     private void appendDiagnosticHeader(StringBuilder sb) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         sb.append("=== Resident Evil 2 (Project Raccoon) Diagnostic Header ===\n");
-        boolean hasAot = Re2Activity.hasBundledAot(this);
+        boolean hasAot = AotBundle.ready(this);
         sb.append("App: v").append(BuildConfig.VERSION_NAME)
           .append(" (code ").append(BuildConfig.VERSION_CODE)
-          .append(hasAot ? ", ARM64 AOT + Lazy JIT re2jit-v4" : (BuildConfig.LAZY_JIT ? ", Lazy JIT re2jit-v4" : ", AOT")).append(")\n");
+          .append(", strict ARM64 AOT; imported bundle=").append(hasAot).append(")\n");
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
           .append(" (Android ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT);
         if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null && !Build.SOC_MODEL.isEmpty()) {
@@ -440,18 +442,7 @@ public class Launcher extends Activity {
             if (!gpuModel.isEmpty()) sb.append("GPU: ").append(gpuModel).append('\n');
         }
         sb.append("GameDir: ").append(gameDir(this).getAbsolutePath()).append('\n');
-        File jitDir = new File(userDir(this), "jit_cache");
-        File[] jfs = jitDir.listFiles();
-        if (jfs != null && jfs.length > 0) {
-            long aotBytes = 0, ovlBytes = 0;
-            for (File jf : jfs) {
-                if (jf == null || !jf.isFile()) continue;
-                if (jf.getName().contains("-aot-")) aotBytes += jf.length();
-                else if (jf.getName().endsWith(".bin")) ovlBytes += jf.length();
-            }
-            sb.append("JIT Cache: AOT=").append(aotBytes / (1024 * 1024)).append(" MiB, Overlay=")
-              .append(ovlBytes >= 1024 * 1024 ? (ovlBytes / (1024 * 1024)) + " MiB" : (ovlBytes / 1024) + " KiB").append('\n');
-        }
+        sb.append("Private AOT bundle: ").append(dirSize(AotBundle.directory(this)) / (1024 * 1024)).append(" MiB\n");
         sb.append("=================================================\n");
     }
 
@@ -497,10 +488,8 @@ public class Launcher extends Activity {
         }
         File errFile = new File(userDir(this), "stderr.log");
         if (errFile.isFile() && errFile.length() > 0L) {
-            String errTail = readSmallFile(errFile);
-            if (!errTail.isEmpty()) {
-                sb.append("\n--- stderr / JIT ---\n").append(errTail).append('\n');
-            }
+            sb.append("\n--- stderr / AOT ---\n");
+            appendTailFiltered(sb, errFile, 64L * 1024L, "stderr");
         }
         String out = sb.toString();
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -607,7 +596,7 @@ public class Launcher extends Activity {
         col.addView(credit);
 
         TextView sub = new TextView(this);
-        sub.setText(getString((!BuildConfig.LAZY_JIT || Re2Activity.hasBundledAot(this)) ? R.string.subtitle_aot : R.string.subtitle_lazy, BuildConfig.VERSION_NAME));
+        sub.setText(getString(R.string.subtitle_aot, BuildConfig.VERSION_NAME));
         sub.setTextColor(Color.rgb(158, 176, 194));
         sub.setPadding(0, 0, 0, dp(14));
         col.addView(sub);
@@ -647,6 +636,22 @@ public class Launcher extends Activity {
         row.addView(packBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
         row.addView(cancelBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         col.addView(row);
+        aotBtn = new Button(this);
+        aotBtn.setText(R.string.aot_import);
+        aotBtn.setOnClickListener(v -> {
+            new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.aot_import)
+                .setMessage(R.string.aot_trust_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, PICK_AOT);
+                }).show();
+        });
+        col.addView(aotBtn);
+        styleButton(aotBtn, true);
 
         sectionLabel(col, R.string.section_performance);
         Button profileBtn = new Button(this);
@@ -927,10 +932,15 @@ public class Launcher extends Activity {
         super.onResume();
         updateJitCacheButton();
         updateSettingButtons();
-        if (play != null && importer == null) refresh();
+        if (play != null && importer == null && !aotBusy) refresh();
+        if (aotLaunchPending) {
+            aotLaunchPending = false;
+            showAotFailure();
+        }
     }
 
     private void refresh() {
+        if (aotBusy) return;
         File target = bestImportDir(this);
         String targetKind = getString(isSdCard(this, target) ? R.string.status_source_sdcard : R.string.status_source_internal);
         File obb = getObbDir();
@@ -948,7 +958,11 @@ public class Launcher extends Activity {
         packSearch.add(GameImporter.HUB_FALLBACK);
         File pack = ok ? null : GameImporter.findPack(packSearch);
         if (pack != null && importer == null) { unpack(pack, pack::delete); return; }
-        play.setEnabled(ok);
+        play.setEnabled(ok && AotBundle.ready(this));
+        if (ok && !AotBundle.ready(this)) {
+            status.setText(R.string.aot_required);
+            return;
+        }
         if (ok) {
             String src;
             if (isSdCard(this, found)) src = getString(R.string.status_source_sdcard);
@@ -961,7 +975,8 @@ public class Launcher extends Activity {
     }
 
     private void setBusy(boolean busy) {
-        play.setEnabled(!busy && GameImporter.installed(gameDir(this)));
+        play.setEnabled(!busy && !aotBusy && AotBundle.ready(this) && GameImporter.installed(gameDir(this)));
+        if (aotBtn != null) aotBtn.setEnabled(!busy && !aotBusy);
         importBtn.setEnabled(!busy);
         packBtn.setEnabled(!busy);
         cancelBtn.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -1003,6 +1018,9 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
+        if (aotBusy || !GameImporter.installed(gameDir(this))) return;
+        if (!AotBundle.ready(this)) { status.setText(R.string.aot_required); return; }
+        aotLaunchPending = true;
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         Intent i = new Intent(this, Re2Activity.class);
         i.putExtra("game_dir", gameDir(this).getAbsolutePath());
@@ -1061,8 +1079,55 @@ public class Launcher extends Activity {
         startActivityForResult(i, PICK_FOLDER);
     }
 
+    private void showAotFailure() {
+        // Look at the tail, not the beginning, of the log for the actual failure.
+        for (String name : new String[] {"stderr.log", "runtime.log"}) {
+            File f = new File(userDir(this), name);
+            if (!f.isFile()) continue;
+            try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(f, "r")) {
+                int size = (int) Math.min(in.length(), 64 * 1024);
+                in.seek(in.length() - size);
+                byte[] b = new byte[size];
+                in.readFully(b);
+                String[] lines = new String(b, StandardCharsets.UTF_8).split("\\n");
+                for (int i = lines.length - 1; i >= 0; i--) {
+                    if (lines[i].contains("[aot] ERROR") || lines[i].contains("[jit] execution error")) {
+                        status.setText(getString(R.string.aot_launch_failed, lines[i].trim()));
+                        return;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_AOT) {
+            if (res != RESULT_OK || data == null || data.getData() == null || aotBusy) return;
+            Uri uri = data.getData();
+            aotBusy = true;
+            play.setEnabled(false);
+            aotBtn.setEnabled(false);
+            importBtn.setEnabled(false);
+            packBtn.setEnabled(false);
+            status.setText(R.string.aot_importing);
+            new Thread(() -> {
+                String failure = null;
+                try { AotBundle.importUri(this, uri); }
+                catch (Exception e) { failure = String.valueOf(e.getMessage()); }
+                String error = failure;
+                ui.post(() -> {
+                    aotBusy = false;
+                    aotBtn.setEnabled(true);
+                    importBtn.setEnabled(true);
+                    packBtn.setEnabled(true);
+                    refresh();
+                    status.setText(error == null ? getString(R.string.aot_imported)
+                            : getString(R.string.aot_import_failed, error));
+                });
+            }, "aot-import").start();
+            return;
+        }
         if (req == EXPORT_LOG && res == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             new Thread(() -> {

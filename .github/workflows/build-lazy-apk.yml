@@ -1,16 +1,15 @@
-name: Build SD7 Gen 3 / Adreno 720 APK
+name: Build strict AOT SD7 Gen 3 / Adreno 720
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [aot-adreno720]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-lazy-apk:
+  build-strict-aot-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -21,14 +20,14 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
-      - name: Build signed ARM64 Lazy JIT APK
+      - name: Build signed ARM64 strict AOT APK (no game files)
         run: |
           chmod +x build.sh tools/build.sh tools/build_android_so.sh tools/fetch_deps.sh
           JOBS="$(nproc)" ./build.sh --lazy
       - name: Verify APK integrity and exact Turnip R3 binary
         run: |
           set -euo pipefail
-          apk=out/ProjectRaccoon-Android-Lazy-0.3.5-sd7gen3-r1.apk
+          apk=out/ProjectRaccoon-Android-Lazy-0.3.5-sd7gen3-aot1.apk
           test -s "$apk"
           unzip -tq "$apk"
           driver="$(mktemp)"
@@ -38,15 +37,48 @@ jobs:
           readelf -hW "$driver" | grep 'AArch64'
           readelf -lW "$driver" | awk '/ LOAD / { if ($NF != "0x4000" && $NF != "0x10000") bad=1; count++ } END { if (bad || !count) exit 1 }'
           mkdir -p artifact
-          cp "$apk" artifact/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
-          (cd artifact && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk > SHA256SUMS.txt)
+          cp "$apk" artifact/ProjectRaccoon-SD7Gen3-Adreno720-AOT-720p60.apk
+          (cd artifact && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-AOT-720p60.apk > SHA256SUMS.txt)
           cat artifact/SHA256SUMS.txt
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: project-raccoon-adreno720-720p60
+          name: project-raccoon-adreno720-aot-720p60
           path: |
-            artifact/ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk
+            artifact/ProjectRaccoon-SD7Gen3-Adreno720-AOT-720p60.apk
             artifact/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+  build-pc-aot-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean-room source audit
+        run: python3 tools/audit_clean_tree.py
+      - name: Build preparation tool and test AOT cache validation
+        run: |
+          rustup update stable
+          cd jit
+          cargo +stable test --locked --lib cache::tests::aot_bundle_caps_compat_and_lazy_overlay
+          cargo +stable build --locked --release --bin aot_compile
+      - name: Package standalone Linux x86-64 preparation tool for WSL
+        run: |
+          set -euo pipefail
+          mkdir -p pc-tool
+          cp jit/target/release/aot_compile pc-tool/
+          cp docs/AOT_SD7GEN3.md pc-tool/README.md
+          file pc-tool/aot_compile
+          set +e
+          pc-tool/aot_compile > pc-tool/smoke-test.txt 2>&1
+          result=$?
+          set -e
+          test "$result" -eq 2
+          grep 'Usage:' pc-tool/smoke-test.txt
+          (cd pc-tool && sha256sum aot_compile README.md > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project-raccoon-aot-pc-tool-wsl
+          path: pc-tool/
           if-no-files-found: error
           retention-days: 30
