@@ -203,15 +203,9 @@ public class Launcher extends Activity {
     }
 
     private String defaultPreset() { return "balanced"; }
-    private int defaultFps() { return isLowRamDevice() ? 30 : 60; }
+    private int defaultFps() { return 30; }
     private String defaultRes() {
-        if (!isLowRamDevice()) return "720";
-        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int maxDim = Math.max(dm.widthPixels, dm.heightPixels);
-        if (maxDim >= 2400) return "1080";
-        if (maxDim >= 1600) return "900";
-        return "720";
+        return "540";
     }
 
     private void updateSettingButtons() {
