@@ -3,7 +3,7 @@
 #   - dxvk-native (zlib, Direct3D 11 -> Vulkan) at tag native-1.9.2b
 #   - SDL 3.2.12 (zlib, Android window/input/gamepad/audio)
 #   - libadrenotools (BSD-2-Clause, custom Vulkan driver loader)
-#   - Mesa Turnip v26.0.0-R8 GMEM (MIT, Adreno 6xx/7xx Vulkan driver)
+#   - Banners Turnip R3 Android Adreno 710/720 test driver
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TP=$ROOT/third_party
@@ -35,16 +35,20 @@ if [ ! -f libadrenotools/CMakeLists.txt ]; then
   git clone -q --depth 1 --recursive https://github.com/bylaws/libadrenotools.git libadrenotools
 fi
 
-if [ ! -f turnip/libvulkan_turnip.so ]; then
-  echo "fetch Mesa Turnip v26.0.0-R8 GMEM"
-  mkdir -p turnip
-  TMPZIP=$(mktemp /tmp/turnip.XXXXXX.zip)
-  if curl -fsSL -o "$TMPZIP" "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/v26.0.0-rc08/Turnip_v26.0.0_R8_Gmem.zip"; then
-    python3 -c 'import zipfile, sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.endswith(".so")][0]; open(sys.argv[2],"wb").write(z.read(n))' "$TMPZIP" turnip/libvulkan_turnip.so
-  else
-    echo "warning: could not fetch Turnip ZIP; building without bundled Turnip"
-  fi
-  rm -f "$TMPZIP"
-fi
-
+mkdir -p turnip
+ZIP=dl/Turnip-v27.0.0-20261225-r3-710-720-Test.zip
+get https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261225-r3/Turnip-v27.0.0-20261225-r3-710-720-Test.zip "$ZIP"
+echo "24a48ca4f86dc1aa8f7330b274ef8c272c0e2ab31c744862ea1d34aa8ddfd1d8  $ZIP" | sha256sum -c -
+python3 - "$ZIP" <<'PY'
+import json, pathlib, struct, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    meta = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == "meta.json"]
+    assert len(meta) == 1, "Expected one Android driver metadata file"
+    lib = json.loads(z.read(meta[0]))["libraryName"]
+    matches = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == lib]
+    assert len(matches) == 1, "Driver library missing or ambiguous"
+    data = z.read(matches[0])
+    assert data[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<H', data, 18)[0] == 183, "Not ARM64 ELF"
+    pathlib.Path("turnip/libvulkan_turnip.so").write_bytes(data)
+PY
 echo "third_party ready"
