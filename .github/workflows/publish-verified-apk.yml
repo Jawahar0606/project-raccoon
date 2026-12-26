@@ -1,0 +1,26 @@
+name: Publish verified APK
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-verified-apk.yml'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-raccoon-adreno720-720p60
+          run-id: 51917295669
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Verify and publish APK only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd artifact
+          sha256sum -c SHA256SUMS.txt
+          gh release create sd7gen3-r1 ProjectRaccoon-SD7Gen3-Adreno720-720p60.apk --repo "$GITHUB_REPOSITORY" --target 0d8d461400278400fcfee162253c27fa1152d43f --title "Adreno 720 test edition" --notes "Signed experimental Turnip R3 build. 720p/60 FPS target; device performance unverified."
