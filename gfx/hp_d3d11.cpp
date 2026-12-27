@@ -638,8 +638,8 @@ static void pace_frame_if_capped() {
         return;
     }
     if (now < next_ns) {
-        if (cap <= 30) {
-            /* Zero-spin sleep at 30 FPS: avoids waking CPU cores into max-clock busy loops. */
+        if (cap <= 45) {
+            /* Zero-spin sleep at sustained-performance caps: avoids waking CPU cores into max-clock busy loops. */
             struct timespec ts;
             ts.tv_sec = (time_t)(next_ns / 1000000000ull);
             ts.tv_nsec = (long)(next_ns % 1000000000ull);
@@ -661,6 +661,10 @@ static void pace_frame_if_capped() {
     }
     next_ns += period_ns;
 }
+static uint64_t g_rendered_frames;
+extern "C" uint64_t hp_native_rendered_frames(void) {
+    return __atomic_load_n(&g_rendered_frames, __ATOMIC_RELAXED);
+}
 extern "C" uint64_t hp_native_present_count(void) {
     return (uint64_t)__atomic_load_n(&g_frame, __ATOMIC_RELAXED);
 }
@@ -677,6 +681,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     else
         hr = reinterpret_cast<HRESULT (*)(void*, UINT, UINT)>(fn)(self, sync, flags);
     hp_wsi_present_end();
+    if (hr == S_OK && !(flags & DXGI_PRESENT_TEST)) __atomic_add_fetch(&g_rendered_frames, 1, __ATOMIC_RELAXED);
     if (!(flags & DXGI_PRESENT_TEST)) pace_frame_if_capped();
     uint64_t pt1 = st ? mono_us() : 0;
     static unsigned long n, bad;

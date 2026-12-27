@@ -216,7 +216,7 @@ public class Launcher extends Activity {
         resBtn.setText(getString(R.string.setting_res, getString(resStr)));
 
         int fps = p.getInt(PREF_FPS, defaultFps());
-        fpsBtn.setText(getString(R.string.setting_fps, getString(fps == 30 ? R.string.fps_30 : R.string.fps_60)));
+        fpsBtn.setText(getString(R.string.setting_fps, getString(fps == 30 ? R.string.fps_30 : fps == 40 ? R.string.fps_40 : fps == 45 ? R.string.fps_45 : R.string.fps_60)));
 
         int[] fsrLabels = {R.string.fsr_auto, R.string.fsr_off, R.string.fsr_ultra, R.string.fsr_quality, R.string.fsr_balanced, R.string.fsr_performance};
         fsrBtn.setText(getString(R.string.setting_fsr, getString(fsrLabels[fsrMode(p) + 1])));
@@ -225,6 +225,7 @@ public class Launcher extends Activity {
         int tStr = R.string.touch_auto;
         if ("on".equals(touch)) tStr = R.string.touch_on;
         else if ("off".equals(touch)) tStr = R.string.touch_off;
+        else if ("keyboard".equals(touch)) tStr = R.string.touch_keyboard;
         touchBtn.setText(getString(R.string.setting_touch, getString(tStr)));
 
         drvBtn.setText(getString(R.string.setting_driver, driverLabel(p)));
@@ -540,7 +541,8 @@ public class Launcher extends Activity {
         fpsBtn = new Button(this);
         fpsBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            int next = p.getInt(PREF_FPS, defaultFps()) == 60 ? 30 : 60;
+            int old = p.getInt(PREF_FPS, defaultFps());
+            int next = old == 30 ? 40 : old == 40 ? 45 : old == 45 ? 60 : 30;
             p.edit().putInt(PREF_FPS, next).apply();
             updateSettingButtons();
         });
@@ -581,7 +583,7 @@ public class Launcher extends Activity {
         touchBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
             String cur = p.getString(PREF_TOUCH, "auto");
-            String next = "auto".equals(cur) ? "on" : "on".equals(cur) ? "off" : "auto";
+            String next = "auto".equals(cur) ? "on" : "on".equals(cur) ? "keyboard" : "keyboard".equals(cur) ? "off" : "auto";
             p.edit().putString(PREF_TOUCH, next).apply();
             updateSettingButtons();
         });
@@ -590,6 +592,10 @@ public class Launcher extends Activity {
         settingsRow2.addView(removeDrvBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         settingsRow2.addView(touchBtn, wp);
         col.addView(settingsRow2);
+        TextView inputHint = new TextView(this);
+        inputHint.setText(R.string.hud_help);
+        inputHint.setTextSize(12f);
+        col.addView(inputHint);
         Button editPad = new Button(this);
         editPad.setText(R.string.pad_edit);
         editPad.setOnClickListener(v -> editShoulders());

@@ -1166,6 +1166,51 @@ void w64_user32_hold_frames(int n)
     }
 }
 /* W64_INPUT="sec:click:x:y;sec:key:vk;sec:move:dx:dy;sec:text:abc" - seconds since the first window */
+/* Android hardware mouse and touch HUD use the same Win32 state/message path. */
+void w64_user32_mouse_motion(int x, int y, int relative)
+{
+    screen_init();
+    int dx = relative ? x : x - g_mx, dy = relative ? y : y - g_my;
+    int nx = relative ? g_mx + x : x, ny = relative ? g_my + y : y;
+    if (nx < 0) nx = 0; if (ny < 0) ny = 0;
+    if (nx >= g_sw) nx = g_sw - 1; if (ny >= g_sh) ny = g_sh - 1;
+    w64_user32_mouse_pos(nx, ny);
+    uint32_t mask = (g_keys[1] ? 1 : 0) | (g_keys[2] ? 2 : 0) | (g_keys[4] ? 16 : 0);
+    if (dx || dy) {
+        w64_user32_raw_mouse(dx, dy, 0, 0);
+        w64_user32_post_input(0x0200, mask, (uint64_t)(uint16_t)nx | ((uint64_t)(uint16_t)ny << 16));
+    }
+}
+void w64_user32_mouse_buttons(int mask)
+{
+    static const int vk[] = {1, 2, 4};
+    static const int winmask[] = {1, 2, 16};
+    static const int downmsg[] = {0x0201, 0x0204, 0x0207};
+    static const uint16_t rawdown[] = {1, 4, 16};
+    static int previous;
+    int next = mask & 7;
+    for (int i = 0; i < 3; i++) {
+        int bit = 1 << i;
+        if ((previous & bit) == (next & bit)) continue;
+        int down = (next & bit) != 0;
+        if (down) previous |= bit; else previous &= ~bit;
+        w64_user32_key_state(vk[i], down);
+        w64_user32_raw_mouse(0, 0, down ? rawdown[i] : rawdown[i] << 1, 0);
+        uint32_t wp = 0;
+        for (int j = 0; j < 3; j++) if (previous & (1 << j)) wp |= winmask[j];
+        w64_user32_post_input(downmsg[i] + !down, wp, (uint64_t)(uint16_t)g_mx | ((uint64_t)(uint16_t)g_my << 16));
+    }
+}
+void w64_user32_mouse_wheel(int wheel)
+{
+    if (wheel > 32767) wheel = 32767;
+    if (wheel < -32768) wheel = -32768;
+    if (!wheel) return;
+    w64_user32_raw_mouse(0, 0, 0, (int16_t)wheel);
+    uint32_t mask = (g_keys[1] ? 1 : 0) | (g_keys[2] ? 2 : 0) | (g_keys[4] ? 16 : 0);
+    w64_user32_post_input(0x020A, mask | ((uint32_t)(uint16_t)wheel << 16),
+                         (uint64_t)(uint16_t)g_mx | ((uint64_t)(uint16_t)g_my << 16));
+}
 void w64_user32_click(int x, int y)
 {
     int px = g_mx, py = g_my;

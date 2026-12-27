@@ -33,6 +33,23 @@ import java.io.InputStream;
  */
 public class Re2Activity extends SDLActivity {
     private PadView padView;
+    private TextView fpsHud;
+    private long fpsLastCount, fpsLastTime;
+    private int touchMouseButtons, hardwareMouseButtons, sentMouseButtons;
+    private final Runnable fpsPoll = new Runnable() {
+        @Override public void run() {
+            if (fpsHud == null) return;
+            long count = nativeRenderedFrames();
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (fpsLastTime != 0 && count >= fpsLastCount && now > fpsLastTime && count > 0) {
+                double rate = 1000.0 * (count - fpsLastCount) / (now - fpsLastTime);
+                fpsHud.setText(getString(R.string.hud_fps, rate));
+                fpsHud.setVisibility(View.VISIBLE);
+            }
+            fpsLastCount = count; fpsLastTime = now;
+            bootHandler.postDelayed(this, 1000);
+        }
+    };
     private String touchMode = "auto";
     private LinearLayout bootOverlay;
     private TextView bootTitleView, bootSubView;
@@ -129,6 +146,60 @@ public class Re2Activity extends SDLActivity {
     static native void nativeLook(float dx, float dy);
     static native void nativeKey(int vk, boolean down);
     static native long[] nativeBootStats();
+    static native long nativeRenderedFrames();
+    static native void nativeMouseMove(float x, float y, boolean relative);
+    static native void nativeMouseButtons(int mask);
+    static native void nativeMouseWheel(int wheel);
+
+    void setTouchMouseButtons(int mask) {
+        touchMouseButtons = mask;
+        publishMouseButtons();
+    }
+    private void publishMouseButtons() {
+        int mask = touchMouseButtons | hardwareMouseButtons;
+        if (mask != sentMouseButtons) {
+            nativeMouseButtons(mask);
+            sentMouseButtons = mask;
+        }
+    }
+    private boolean routeMouse(MotionEvent event, boolean relative) {
+        if (mSurface == null || padView == null) return false;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            hardwareMouseButtons = 0; publishMouseButtons(); return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE ||
+                action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
+                action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE ||
+                action == MotionEvent.ACTION_SCROLL) {
+            if (relative) {
+                if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE)
+                    nativeMouseMove(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), true);
+            } else {
+                nativeMouseMove(event.getX() / Math.max(1, padView.getWidth()),
+                        event.getY() / Math.max(1, padView.getHeight()), false);
+            }
+            hardwareMouseButtons = event.getButtonState() & 7;
+            publishMouseButtons();
+            if (action == MotionEvent.ACTION_SCROLL) nativeMouseWheel(Math.round(event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120f));
+            return true;
+        }
+        return false;
+    }
+    private void releaseInput() {
+        if (padView != null) padView.release();
+        hardwareMouseButtons = 0;
+        if (sentMouseButtons != 0) publishMouseButtons();
+        if (mSurface != null && mSurface.hasPointerCapture()) mSurface.releasePointerCapture();
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && routeMouse(event, false)) return true;
+        return super.dispatchTouchEvent(event);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) releaseInput();
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -142,6 +213,19 @@ public class Re2Activity extends SDLActivity {
                     positions != null ? positions : PadView.loadPositions(prefs), false);
             mLayout.addView(padView,
                     new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            mSurface.setOnCapturedPointerListener((v, e) -> routeMouse(e, true));
+            fpsHud = new TextView(this);
+            fpsHud.setTextColor(Color.WHITE);
+            fpsHud.setTextSize(11f);
+            fpsHud.setPadding(12, 5, 12, 5);
+            fpsHud.setBackgroundColor(Color.argb(145, 12, 18, 24));
+            fpsHud.setVisibility(View.GONE);
+            fpsHud.setClickable(false);
+            RelativeLayout.LayoutParams flp = new RelativeLayout.LayoutParams(-2, -2);
+            flp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            flp.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+            mLayout.addView(fpsHud, flp);
+            bootHandler.postDelayed(fpsPoll, 1000);
 
             /* Non-blocking first-boot JIT compilation indicator; hides automatically on first Vulkan Present */
             bootOverlay = new LinearLayout(this);
@@ -202,7 +286,7 @@ public class Re2Activity extends SDLActivity {
         nativeSetenv("HP_RE2_FSR", fsr >= 0 && fsr <= 4 ? String.valueOf(fsr) : "");
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
         /* Most 120 Hz OLED panels reject 30 Hz and fall back to 120 Hz; request 60 Hz (exact 2x divider) for 30 FPS. */
-        lp.preferredRefreshRate = (fpsCap <= 30) ? 60f : (float) fpsCap;
+        lp.preferredRefreshRate = fpsCap == 40 ? 120f : fpsCap == 45 ? 90f : 60f;
         getWindow().setAttributes(lp);
 
         /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */
@@ -251,6 +335,13 @@ public class Re2Activity extends SDLActivity {
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int kc = event.getKeyCode();
+        if (kc == KeyEvent.KEYCODE_F8 && mSurface != null && padView != null) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                if (mSurface.hasPointerCapture()) { hardwareMouseButtons = 0; publishMouseButtons(); mSurface.releasePointerCapture(); }
+                else { mSurface.requestFocus(); mSurface.requestPointerCapture(); }
+            }
+            return true;
+        }
         if (kc == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) nativeKey(0x1B /* VK_ESCAPE */, true);
             else if (event.getAction() == KeyEvent.ACTION_UP) nativeKey(0x1B /* VK_ESCAPE */, false);
@@ -266,6 +357,7 @@ public class Re2Activity extends SDLActivity {
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && routeMouse(event, false)) return true;
         if ("auto".equals(touchMode) && padView != null && event.getDeviceId() > 0
                 && (event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 && PadView.isRealGamepad(event.getDevice())) {
@@ -274,8 +366,15 @@ public class Re2Activity extends SDLActivity {
         return super.dispatchGenericMotionEvent(event);
     }
 
+    @Override protected void onPause() {
+        releaseInput();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
         bootHandler.removeCallbacks(bootPoll);
+        bootHandler.removeCallbacks(fpsPoll);
+        releaseInput();
         super.onDestroy();
         /* Clean native process teardown so relaunch never hits SDL single-window state */
         Process.killProcess(Process.myPid());

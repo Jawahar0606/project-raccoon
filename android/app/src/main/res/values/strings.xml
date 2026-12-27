@@ -79,7 +79,7 @@
     <string name="boot_jit_init">Loading game &amp; JIT cache (first launch takes 1–3 min)…</string>
     <string name="boot_jit_cached">Loaded %1$d cached functions — initializing Vulkan…</string>
     <string name="boot_jit_compiling">Compiling JIT: %1$d new (%2$d cached) — please wait…</string>
-    <string name="pad_edit">Move or resize LT, RT, LB and RB</string>
+    <string name="pad_edit">Move or resize HUD buttons</string>
     <string name="pad_hint">Tap to select or drag to move.</string>
     <string name="pad_smaller">Smaller</string>
     <string name="pad_larger">Larger</string>
@@ -107,4 +107,23 @@
     <string name="boot_sd7_elapsed">Starting game · %1$d s</string>
     <string name="boot_sd7_stalled">No frame yet · %1$d s</string>
     <string name="boot_sd7_return">Return to launcher</string>
+    <string name="fps_40">40 FPS (120 Hz)</string>
+    <string name="fps_45">45 FPS (90 Hz)</string>
+    <string name="touch_keyboard">Keyboard + mouse HUD</string>
+    <string name="hud_fps">%1$.1f render FPS</string>
+    <string name="hud_interact">F</string>
+    <string name="hud_turn">Q</string>
+    <string name="hud_reload">R</string>
+    <string name="hud_inventory">Tab</string>
+    <string name="hud_run">Shift</string>
+    <string name="hud_subweapon">Space</string>
+    <string name="hud_aim">Aim</string>
+    <string name="hud_fire">Fire</string>
+    <string name="hud_crouch">C</string>
+    <string name="hud_grenade">G</string>
+    <string name="hud_slot1">1</string>
+    <string name="hud_slot2">2</string>
+    <string name="hud_slot3">3</string>
+    <string name="hud_slot4">4</string>
+    <string name="hud_help">Keyboard HUD: WASD stick, drag to look, aim/fire mouse buttons. Set matching keys in the game. Physical mouse: F8 toggles pointer capture.</string>
 </resources>

@@ -39,6 +39,13 @@ public class PadView extends View {
     };
     private final RectF toggle = new RectF();
     private boolean shown;
+    private final boolean keyboardMode;
+    private int lookOwner = -1;
+    private int lastButtons = -1, lastLx, lastLy, lastRx, lastRy;
+    private final boolean[] sentKeys = new boolean[256];
+    private final boolean[] wantedKeys = new boolean[256];
+    private static final int[] KEYBOARD_KEYS = {'F','Q','R',9,16,32,0,0,'M',27,'C','G','1','2','3','4'};
+    private static final int[] KEYBOARD_LABELS = {R.string.hud_interact,R.string.hud_turn,R.string.hud_reload,R.string.hud_inventory,R.string.hud_run,R.string.hud_subweapon,R.string.hud_aim,R.string.hud_fire,R.string.pad_map,R.string.pad_start,R.string.hud_crouch,R.string.hud_grenade,R.string.hud_slot1,R.string.hud_slot2,R.string.hud_slot3,R.string.hud_slot4};
     private float lookX, lookY;
     static final float LOOK_GAIN = 1.0f;
     private final SparseArray<Integer> owner = new SparseArray<>();
@@ -83,7 +90,8 @@ public class PadView extends View {
     }
 
     static final String POSITION_KEY = "shoulder_positions";
-    private static final int FIRST = 4, END = 8;
+    private static final int FIRST = 0, END = 16;
+    private static int layoutIndex(int i) { return i >= 4 && i < 8 ? i - 4 : i < 4 ? i + 4 : i; }
     private final ShoulderLayout layout;
     private final boolean editing;
     private final RectF original = new RectF();
@@ -95,19 +103,19 @@ public class PadView extends View {
     }
 
     String selectionLabel() { return btns[selected].label; }
-    int sizePercent() { return layout.percent(selected - FIRST); }
+    int sizePercent() { return layout.percent(layoutIndex(selected)); }
 
     boolean resize(int delta) {
         int next = sizePercent() + delta;
         if (dragging >= 0 || next < ShoulderLayout.MIN || next > ShoulderLayout.MAX) return false;
         RectF r = btns[selected].r;
         original.set(r);
-        scale(r, next, Math.min(getWidth(), getHeight()) / 12f);
+        scale(r, (float)next / sizePercent());
         if (blocked(r)) {
             r.set(original);
             return false;
         }
-        layout.setSize(selected - FIRST, next);
+        layout.setSize(layoutIndex(selected), next);
         rememberCenter(selected);
         selectionChanged.run();
         invalidate();
@@ -115,14 +123,15 @@ public class PadView extends View {
     }
 
     private void rememberCenter(int i) {
-        int k = (i - FIRST) * 2;
+        int k = ShoulderLayout.center(layoutIndex(i));
         layout.values[k] = btns[i].r.centerX() / getWidth();
         layout.values[k+1] = btns[i].r.centerY() / getHeight();
     }
 
-    private void scale(RectF r, int percent, float u) {
-        float x = r.centerX(), y = r.centerY(), unit = u * percent / 100f;
-        r.set(0, 0, unit * 2.1f, unit * .9f);
+    private void scale(RectF r, float ratio) {
+        float x = r.centerX(), y = r.centerY();
+        float w = r.width() * ratio, h = r.height() * ratio;
+        r.set(0, 0, w, h);
         place(r, x, y);
     }
     private float dx, dy;
@@ -154,7 +163,8 @@ public class PadView extends View {
         super(c);
         layout = new ShoulderLayout(positions);
         this.editing = editing;
-        if ("on".equals(touchMode)) shown = true;
+        keyboardMode = "keyboard".equals(touchMode);
+        if (keyboardMode || "on".equals(touchMode)) shown = true;
         else if ("off".equals(touchMode)) shown = false;
         else shown = !hasHardwareGamepad();
         stroke.setStyle(Paint.Style.STROKE);
@@ -200,8 +210,8 @@ public class PadView extends View {
         toggle.set(w - u * 2.0f, u * 0.4f, w - u * 0.4f, u * 1.2f);
         text.setTextSize(u * 0.42f);
         for (int i = FIRST; i < END; i++) {
-            int k = (i - FIRST) * 2;
-            if (layout.percent(i - FIRST) != 100) scale(btns[i].r, layout.percent(i - FIRST), u);
+            int k = ShoulderLayout.center(layoutIndex(i));
+            if (layout.percent(layoutIndex(i)) != 100) scale(btns[i].r, layout.percent(layoutIndex(i)) / 100f);
             if (layout.values[k] >= 0 && layout.values[k + 1] >= 0)
                 place(btns[i].r, layout.values[k] * w, layout.values[k + 1] * h);
         }
@@ -268,34 +278,38 @@ public class PadView extends View {
         cv.drawCircle(stickCx, stickCy, stickR, stroke);
         fill.setColor(Color.argb(145, 255, 255, 255));
         cv.drawCircle(stickCx + lx * stickR, stickCy - ly * stickR, stickR * 0.4f, fill);
-        /* Right Analog Stick (Camera Look) */
+        /* Keyboard HUD leaves the right-side view clear for drag-to-look. */
+        if (!keyboardMode) {
         fill.setColor(Color.argb(58, 255, 255, 255));
         cv.drawCircle(rStickCx, rStickCy, rStickR, fill);
         cv.drawCircle(rStickCx, rStickCy, rStickR, stroke);
         fill.setColor(Color.argb(145, 255, 255, 255));
         cv.drawCircle(rStickCx + rx * rStickR, rStickCy - ry * rStickR, rStickR * 0.4f, fill);
-        for (Btn b : btns) {
-            if (editing && (b.bits & (LB | RB | LT | RT)) != 0) {
+        }
+        for (int bi = 0; bi < btns.length; bi++) {
+            Btn b = btns[bi];
+            String label = keyboardMode ? getContext().getString(KEYBOARD_LABELS[bi]) : b.label;
+            if (editing) {
                 boolean active = btns[selected] == b;
                 fill.setColor(active && blocked(b.r) ? 0xffac3036 : active ? 0xff117268 : 0xff23564f);
                 stroke.setColor(active ? 0xffffffff : 0xff79e5ce);
                 cv.drawRoundRect(b.r, 14, 14, fill);
                 cv.drawRoundRect(b.r, 14, 14, stroke);
                 stroke.setColor(Color.argb(170, 255, 255, 255));
-                cv.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() / 3, text);
+                cv.drawText(label, b.r.centerX(), b.r.centerY() + text.getTextSize() / 3, text);
                 continue;
             }
             boolean down = (held & b.bits) != 0;
             fill.setColor(down ? Color.argb(175, 218, 56, 58) : Color.argb(75, 0, 0, 0));
             if (b.round) { cv.drawOval(b.r, fill); cv.drawOval(b.r, stroke); }
             else { cv.drawRoundRect(b.r, 14, 14, fill); cv.drawRoundRect(b.r, 14, 14, stroke); }
-            cv.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() / 3, text);
+            cv.drawText(label, b.r.centerX(), b.r.centerY() + text.getTextSize() / 3, text);
         }
     }
 
     private RectF hitArea(int i) {
         RectF r = btns[i].r;
-        if (i >= FIRST && i < END) return r;
+        if (i >= 4 && i < 8) return r;
         RectF padded = new RectF(r);
         padded.inset(-r.width() * .14f, -r.height() * .14f);
         return padded;
@@ -307,7 +321,7 @@ public class PadView extends View {
         float dx = x - stickCx, dy = y - stickCy;
         if (dx * dx + dy * dy < stickR * stickR * 2.1f) return -1;
         float rdx = x - rStickCx, rdy = y - rStickCy;
-        if (rdx * rdx + rdy * rdy < rStickR * rStickR * 1.9f) return -4;
+        if (!keyboardMode && rdx * rdx + rdy * rdy < rStickR * rStickR * 1.9f) return -4;
         for (int i = 0; i < btns.length; i++) {
             if (hitArea(i).contains(x, y)) return i;
         }
@@ -316,12 +330,16 @@ public class PadView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (editing) return editTouch(e);
+        if ((e.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return false;
         int a = e.getActionMasked(), idx = e.getActionIndex(), id = e.getPointerId(idx);
         switch (a) {
         case MotionEvent.ACTION_DOWN: case MotionEvent.ACTION_POINTER_DOWN: {
             int h = hit(e.getX(idx), e.getY(idx));
             if (h == -3) { shown = !shown; release(); invalidate(); return true; }
+            if (h == -2 && lookOwner != -1) return true;
+            if (h == -1 || h == -4) for (int j = 0; j < owner.size(); j++) if (owner.valueAt(j) == h) return true;
             owner.put(id, h);
+            if (h == -2) { lookOwner = id; }
             if (h == -2) { rsX0 = lookX = e.getX(idx); rsY0 = lookY = e.getY(idx); rsT0 = e.getEventTime(); rsMoved = false; }
             if (h >= 0) { held |= btns[h].bits; send(); }
             move(e);
@@ -330,7 +348,8 @@ public class PadView extends View {
         case MotionEvent.ACTION_MOVE:
             move(e);
             return true;
-        case MotionEvent.ACTION_UP: case MotionEvent.ACTION_POINTER_UP: case MotionEvent.ACTION_CANCEL: {
+        case MotionEvent.ACTION_CANCEL: { release(); return true; }
+        case MotionEvent.ACTION_UP: case MotionEvent.ACTION_POINTER_UP: {
             Integer h = owner.get(id);
             owner.remove(id);
             if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_UP) owner.clear();
@@ -338,12 +357,16 @@ public class PadView extends View {
                 if (h == -1) { lx = 0; ly = 0; }
                 if (h == -4) { rx = 0; ry = 0; }
                 if (h == -2) {
+                    lookOwner = -1;
                     if (!rsMoved && e.getEventTime() - rsT0 < 300)
                         Re2Activity.nativeTap(e.getX(idx) / getWidth(), e.getY(idx) / getHeight());
                 }
-                if (h >= 0) held &= ~btns[h].bits;
+                if (h >= 0) {
+                    held = 0;
+                    for (int j = 0; j < owner.size(); j++) if (owner.valueAt(j) >= 0) held |= btns[owner.valueAt(j)].bits;
+                }
             }
-            if (owner.size() == 0) { held = 0; lx = ly = rx = ry = 0; }
+            if (owner.size() == 0) { held = 0; lx = ly = rx = ry = 0; lookOwner = -1; }
             send();
             return true;
         }
@@ -359,7 +382,8 @@ public class PadView extends View {
             float x = e.getX(i), y = e.getY(i);
             if (h == -1) {
                 float dx = (x - stickCx) / stickR, dy = (y - stickCy) / stickR, m = (float) Math.hypot(dx, dy);
-                if (m > 1) { dx /= m; dy /= m; }
+                if (m < .12f) { dx = dy = 0; }
+                else if (m > 1) { dx /= m; dy /= m; }
                 if (dx != lx || -dy != ly) { lx = dx; ly = -dy; padChanged = true; }
             } else if (h == -4) {
                 float dx = (x - rStickCx) / rStickR, dy = (y - rStickCy) / rStickR, m = (float) Math.hypot(dx, dy);
@@ -374,11 +398,31 @@ public class PadView extends View {
         if (padChanged) send();
     }
 
-    private void release() { owner.clear(); held = 0; lx = ly = rx = ry = 0; send(); }
+    void release() { owner.clear(); lookOwner = -1; held = 0; lx = ly = rx = ry = 0; send(); }
 
     private void send() {
-        Re2Activity.nativeSetPad(held & 0xFFFF, (held & LT) != 0 ? 255 : 0, (held & RT) != 0 ? 255 : 0,
-                (int) (lx * 32767), (int) (ly * 32767), (int) (rx * 32767), (int) (ry * 32767));
+        if (keyboardMode) {
+            java.util.Arrays.fill(wantedKeys, false);
+            wantedKeys['W'] = ly > .25f; wantedKeys['S'] = ly < -.25f;
+            wantedKeys['A'] = lx < -.25f; wantedKeys['D'] = lx > .25f;
+            for (int i = 0; i < btns.length; i++) {
+                int k = KEYBOARD_KEYS[i];
+                if (k != 0 && (held & btns[i].bits) != 0) wantedKeys[k] = true;
+            }
+            for (int k = 0; k < wantedKeys.length; k++) {
+                if (wantedKeys[k] != sentKeys[k]) {
+                    Re2Activity.nativeKey(k, wantedKeys[k]);
+                    sentKeys[k] = wantedKeys[k];
+                }
+            }
+            ((Re2Activity)getContext()).setTouchMouseButtons(((held & RT) != 0 ? 1 : 0) | ((held & LT) != 0 ? 2 : 0));
+        } else {
+            int ax = (int)(lx * 32767), ay = (int)(ly * 32767), bx = (int)(rx * 32767), by = (int)(ry * 32767);
+            if (held != lastButtons || ax != lastLx || ay != lastLy || bx != lastRx || by != lastRy) {
+                Re2Activity.nativeSetPad(held & 0xFFFF, (held & LT) != 0 ? 255 : 0, (held & RT) != 0 ? 255 : 0, ax, ay, bx, by);
+                lastButtons = held; lastLx = ax; lastLy = ay; lastRx = bx; lastRy = by;
+            }
+        }
         invalidate();
     }
 }

@@ -1,8 +1,8 @@
-name: Build SD7G3 Adreno 720 Compatibility APK
+name: Build SD7G3 Adreno 720 Performance APK
 
 on:
   push:
-    branches: [sd7gen3-compat]
+    branches: [sd7gen3-performance]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Audit clean-room source
         run: python3 tools/audit_clean_tree.py
+      - name: Test HUD layout migration
+        run: |
+          javac -d /tmp/hud-test android/app/src/main/java/ch/plum/re2recomp/ShoulderLayout.java tools/tests/HudLayoutSmoke.java
+          java -cp /tmp/hud-test ch.plum.re2recomp.HudLayoutSmoke
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
@@ -27,7 +31,7 @@ jobs:
       - name: Verify APK and exact Turnip R3 driver
         run: |
           set -euo pipefail
-          apk=out/ResidentEvil2-Android-Lazy-0.3.13-sd7gen3-r1.apk
+          apk=out/ResidentEvil2-Android-Lazy-0.3.13-sd7gen3-r2.apk
           test -s "$apk"
           (cd out && sha256sum -c SHA256SUMS.txt)
           unzip -tq "$apk"
@@ -38,27 +42,27 @@ jobs:
           readelf -hW "$driver" | grep 'AArch64'
           readelf -lW "$driver" | awk '/ LOAD / { if ($NF != "0x4000" && $NF != "0x10000") bad=1; count++ } END { if (bad || !count) exit 1 }'
           mkdir -p artifact
-          cp "$apk" artifact/ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Compatibility.apk
-          (cd artifact && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Compatibility.apk > SHA256SUMS.txt)
+          cp "$apk" artifact/ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Performance.apk
+          (cd artifact && sha256sum ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Performance.apk > SHA256SUMS.txt)
       - name: Upload signed compatibility APK
         uses: actions/upload-artifact@v4
         with:
-          name: project-raccoon-adreno720-nonrt-compat
+          name: project-raccoon-adreno720-nonrt-performance
           path: |
-            artifact/ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Compatibility.apk
+            artifact/ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Performance.apk
             artifact/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-      - name: Publish APK-only compatibility test release
-        if: github.ref == 'refs/heads/sd7gen3-compat'
+      - name: Publish APK-only performance test release
+        if: github.ref == 'refs/heads/sd7gen3-performance'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd artifact
           sha256sum -c SHA256SUMS.txt
-          tag="sd7gen3-compat-${GITHUB_SHA:0:8}"
+          tag="sd7gen3-performance-${GITHUB_SHA:0:8}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite an existing APK."
           else
-            gh release create "$tag" ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Compatibility.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Adreno 720 DX11 non-RT compatibility test" --prerelease --notes "Based on original runtime v0.3.13. Stock Vulkan compatibility default; experimental exact Turnip R3 optional. No game files included. 60 FPS target and launch compatibility are unverified on device."
+            gh release create "$tag" ProjectRaccoon-SD7Gen3-Adreno720-NonRT-Performance.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Adreno 720 DX11 non-RT performance test" --prerelease --notes "Based on original runtime v0.3.13. Stock Vulkan compatibility default; experimental exact Turnip R3 optional. No game files included. 40/45/60 FPS options, editable touch HUD, keyboard/mouse HUD and render FPS counter. No frame interpolation; performance and controls require device testing."
           fi

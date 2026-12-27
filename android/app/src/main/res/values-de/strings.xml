@@ -79,7 +79,7 @@
     <string name="boot_jit_init">Lade Spiel &amp; JIT-Cache (erster Start dauert 1–3 Min.)…</string>
     <string name="boot_jit_cached">%1$d Cache-Funktionen geladen — starte Vulkan…</string>
     <string name="boot_jit_compiling">JIT-Kompilierung: %1$d neu (%2$d im Cache) — bitte warten…</string>
-    <string name="pad_edit">LT, RT, LB und RB anpassen</string>
+    <string name="pad_edit">HUD-Tasten verschieben oder skalieren</string>
     <string name="pad_hint">Antippen oder verschieben.</string>
     <string name="pad_smaller">Verkleinern</string>
     <string name="pad_larger">Vergrößern</string>
@@ -107,4 +107,23 @@
     <string name="boot_sd7_elapsed">Spiel startet · %1$d s</string>
     <string name="boot_sd7_stalled">Noch kein Bild · %1$d s</string>
     <string name="boot_sd7_return">Zurück zum Launcher</string>
+    <string name="fps_40">40 FPS (120 Hz)</string>
+    <string name="fps_45">45 FPS (90 Hz)</string>
+    <string name="touch_keyboard">Tastatur- und Maus-HUD</string>
+    <string name="hud_fps">%1$.1f Render-FPS</string>
+    <string name="hud_interact">F</string>
+    <string name="hud_turn">Q</string>
+    <string name="hud_reload">R</string>
+    <string name="hud_inventory">Tab</string>
+    <string name="hud_run">Umsch.</string>
+    <string name="hud_subweapon">Leertaste</string>
+    <string name="hud_aim">Zielen</string>
+    <string name="hud_fire">Feuer</string>
+    <string name="hud_crouch">C</string>
+    <string name="hud_grenade">G</string>
+    <string name="hud_slot1">1</string>
+    <string name="hud_slot2">2</string>
+    <string name="hud_slot3">3</string>
+    <string name="hud_slot4">4</string>
+    <string name="hud_help">Tastatur-HUD: WASD-Stick, Ziehen zum Umsehen, Maus zum Zielen/Feuern. Tasten im Spiel passend einstellen. F8 schaltet die Mauszeiger-Erfassung um.</string>
 </resources>

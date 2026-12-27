@@ -29,6 +29,9 @@ void w64_user32_set_screen(int w, int h);
 void w64_user32_post_input(uint32_t msg, uint64_t wp, uint64_t lp);
 void w64_user32_key_state(int vk, int down);
 void w64_user32_mouse_pos(int x, int y);
+void w64_user32_mouse_motion(int x,int y,int relative);
+void w64_user32_mouse_buttons(int mask);
+void w64_user32_mouse_wheel(int wheel);
 void w64_user32_raw_mouse(int dx, int dy, uint16_t buttons, int16_t wheel);
 void w64_user32_key(int vk, int down);
 void w64_user32_click(int x, int y);
@@ -377,10 +380,37 @@ JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeTap(JNIEnv *env,
 JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeLook(JNIEnv *env, jclass cls, jfloat dx, jfloat dy)
 {
     (void)env; (void)cls;
-    int mx = (int)(dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f);
-    int my = (int)(dy * (float)(g_sh > 0 ? g_sh : 720) * 1.2f);
+    static float rem_x, rem_y;
+    float sx = dx * (float)(g_sw > 0 ? g_sw : 1280) * 1.2f + rem_x;
+    float sy = dy * (float)(g_sh > 0 ? g_sh : 720) * 1.2f + rem_y;
+    int mx = (int)sx, my = (int)sy;
+    rem_x = sx - mx; rem_y = sy - my;
     if (mx || my) w64_user32_raw_mouse(mx, my, 0, 0);
 }
+
+JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeMouseMove(JNIEnv *env,jclass cls,jfloat x,jfloat y,jboolean relative)
+{
+    (void)env; (void)cls;
+    if (g_sw <= 0 || g_sh <= 0) return;
+    if (relative) {
+        static float rx, ry;
+        rx += x; ry += y;
+        int dx = (int)rx, dy = (int)ry;
+        rx -= dx; ry -= dy;
+        if (dx || dy) w64_user32_mouse_motion(dx,dy,1);
+    } else {
+        if (x < 0) x = 0; if (x > 1) x = 1;
+        if (y < 0) y = 0; if (y > 1) y = 1;
+        w64_user32_mouse_motion((int)(x*(g_sw-1)),(int)(y*(g_sh-1)),0);
+    }
+}
+JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeMouseButtons(JNIEnv *env,jclass cls,jint mask)
+{ (void)env; (void)cls; w64_user32_mouse_buttons(mask); }
+JNIEXPORT void JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeMouseWheel(JNIEnv *env,jclass cls,jint wheel)
+{ (void)env; (void)cls; w64_user32_mouse_wheel(wheel); }
+extern uint64_t hp_native_rendered_frames(void) __attribute__((weak));
+JNIEXPORT jlong JNICALL Java_ch_plum_re2recomp_Re2Activity_nativeRenderedFrames(JNIEnv *env,jclass cls)
+{ (void)env; (void)cls; return hp_native_rendered_frames ? (jlong)hp_native_rendered_frames() : 0; }
 
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out) __attribute__((weak));
 extern uint64_t hp_native_present_count(void) __attribute__((weak));
@@ -628,7 +658,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 
     if (!getenv("DXVK_CONFIG_FILE")) {
         const char *fe0 = getenv("W64_FPS_CAP");
-        int fcap0 = (fe0 && atoi(fe0) == 30) ? 30 : 60;
+        int fcap0 = fe0 ? atoi(fe0) : 30;
+        if (fcap0 != 30 && fcap0 != 40 && fcap0 != 45 && fcap0 != 60) fcap0 = 30;
         long pages0 = sysconf(_SC_PHYS_PAGES), ps0 = sysconf(_SC_PAGESIZE);
         uint64_t ram0 = (pages0 > 0 && ps0 > 0) ? (uint64_t)pages0 * (uint64_t)ps0 : (8ull << 30);
         int low_ram0 = (ram0 <= (9ull << 30));
@@ -669,7 +700,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     if (rs) sscanf(rs, "%dx%d", &g_sw, &g_sh);
     if (g_sw < g_sh) { int t = g_sw; g_sw = g_sh; g_sh = t; }
     const char *fps_env = getenv("W64_FPS_CAP");
-    int fps_cap = (fps_env && atoi(fps_env) == 30) ? 30 : 60;
+    int fps_cap = fps_env ? atoi(fps_env) : 30;
+    if (fps_cap != 30 && fps_cap != 40 && fps_cap != 45 && fps_cap != 60) fps_cap = 30;
     const char *preset = getenv("W64_GFX_PRESET");
     if (!preset || !*preset) preset = "balanced";
     w64_user32_set_screen(g_sw, g_sh);
